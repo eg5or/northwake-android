@@ -10,7 +10,7 @@ import dev.local.veil.ui.App
 fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
-        title = "Veil",
+        title = "Northwake",
         state = rememberWindowState(width = 420.dp, height = 900.dp),
     ) {
         App(DesktopContainer())

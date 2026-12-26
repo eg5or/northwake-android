@@ -318,7 +318,7 @@ class RoutingParityTest {
     @Test
     fun userAgentFollowsTheVersionUnlessChanged() {
         val versioned = dev.local.veil.AppVersion.USER_AGENT
-        assertEquals("Veil/${dev.local.veil.AppVersion.NAME}", versioned)
+        assertEquals("Northwake/${dev.local.veil.AppVersion.NAME}", versioned)
         assertEquals(versioned, AppSettings().effectiveUserAgent)
 
         val legacy = AppSettings(userAgent = "Veil/0.1").migrated()

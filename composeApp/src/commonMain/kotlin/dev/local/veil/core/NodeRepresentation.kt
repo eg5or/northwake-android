@@ -91,7 +91,7 @@ object NodeRepresentation {
 
     private fun notANode() = Failure(
         "В этом JSON нет сервера, к которому можно подключиться.",
-        "This JSON does not describe a server Veil can connect to.",
+        "This JSON does not describe a server Northwake can connect to.",
     )
 
     private fun wrap(outbounds: JsonArray, name: String): JsonObject = buildJsonObject {

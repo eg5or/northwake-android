@@ -8,7 +8,7 @@ import java.net.URL
 import java.util.UUID
 
 class DesktopSubscriptionFetcher : SubscriptionFetcher {
-    private val idFile = File(System.getProperty("user.home"), ".veil/hwid.txt")
+    private val idFile = File(System.getProperty("user.home"), ".northwake/hwid.txt")
 
     override val deviceId: String
         get() {
@@ -30,7 +30,7 @@ class DesktopSubscriptionFetcher : SubscriptionFetcher {
         return value
     }
 
-    private val uaFile = File(System.getProperty("user.home"), ".veil/user-agent.txt")
+    private val uaFile = File(System.getProperty("user.home"), ".northwake/user-agent.txt")
 
     override var userAgent: String
         get() = dev.local.veil.core.effectiveUserAgent(runCatching { uaFile.readText() }.getOrNull())

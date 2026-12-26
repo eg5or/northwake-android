@@ -61,8 +61,8 @@ class VeilVpnWidget : AppWidgetProvider() {
     }
 
     companion object {
-        private const val NEXT = "dev.local.veil.widget.NEXT"
-        private const val PREVIOUS = "dev.local.veil.widget.PREVIOUS"
+        private const val NEXT = "io.github.eg5or.northwake.android.widget.NEXT"
+        private const val PREVIOUS = "io.github.eg5or.northwake.android.widget.PREVIOUS"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         // Serialize taps and refreshes. Profile decoding and bitmap rendering stay off the UI thread.
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))

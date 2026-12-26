@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 class DesktopServerStore : ServerStore {
-    private val file = File(System.getProperty("user.home"), ".veil/servers.json")
+    private val file = File(System.getProperty("user.home"), ".northwake/servers.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
     override fun load(): List<ProxyConfig> = runCatching {
@@ -28,17 +28,17 @@ class DesktopServerStore : ServerStore {
     }
 
     override fun loadSelectedId(): String? = runCatching {
-        File(System.getProperty("user.home"), ".veil/selected.txt").readText().trim().ifEmpty { null }
+        File(System.getProperty("user.home"), ".northwake/selected.txt").readText().trim().ifEmpty { null }
     }.getOrNull()
 
     override fun loadSubscriptions(): List<Subscription> = runCatching {
-        val f = File(System.getProperty("user.home"), ".veil/subscriptions.json")
+        val f = File(System.getProperty("user.home"), ".northwake/subscriptions.json")
         if (f.exists()) json.decodeFromString(ListSerializer(Subscription.serializer()), f.readText()) else emptyList()
     }.getOrDefault(emptyList())
 
     override fun saveSubscriptions(subscriptions: List<Subscription>) {
         runCatching {
-            val f = File(System.getProperty("user.home"), ".veil/subscriptions.json")
+            val f = File(System.getProperty("user.home"), ".northwake/subscriptions.json")
             f.parentFile?.mkdirs()
             f.writeText(json.encodeToString(ListSerializer(Subscription.serializer()), subscriptions))
         }
@@ -46,7 +46,7 @@ class DesktopServerStore : ServerStore {
 
     override fun saveSelectedId(id: String?) {
         runCatching {
-            val f = File(System.getProperty("user.home"), ".veil/selected.txt")
+            val f = File(System.getProperty("user.home"), ".northwake/selected.txt")
             f.parentFile?.mkdirs()
             f.writeText(id ?: "")
         }
@@ -78,7 +78,7 @@ class DesktopVpnController : VpnController {
 }
 
 class DesktopSettingsStore : SettingsStore {
-    private val file = File(System.getProperty("user.home"), ".veil/settings.json")
+    private val file = File(System.getProperty("user.home"), ".northwake/settings.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
     override fun load(): AppSettings = runCatching {
@@ -118,7 +118,7 @@ class DesktopPinger : Pinger {
 }
 
 class DesktopLogProvider : LogProvider {
-    private val file = java.io.File(System.getProperty("user.home"), ".veil/core.log")
+    private val file = java.io.File(System.getProperty("user.home"), ".northwake/core.log")
     override val path: String get() = file.absolutePath
     override suspend fun read(): String = runCatching {
         if (!file.exists()) "На десктопе ядро не запускалось — лога нет." else file.readText()
@@ -136,7 +136,7 @@ class DesktopUpdateService : UpdateService {
         Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
     override suspend fun install(path: String): Result<UpdateInstallResult> =
         Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
-    override fun openSource() = openUrl("https://github.com/The-Veil-Foundation/veil-android")
+    override fun openSource() = openUrl("https://github.com/eg5or/northwake-android")
     override fun openUrl(url: String) {
         runCatching {
             if (java.awt.Desktop.isDesktopSupported()) {
@@ -152,7 +152,7 @@ class DesktopContainer : AppContainer {
     override val logs: LogProvider = DesktopLogProvider()
     override val update: UpdateService = DesktopUpdateService()
     override val geoDirectory: String =
-        File(System.getProperty("user.home"), ".veil/geo").apply { mkdirs() }.absolutePath
+        File(System.getProperty("user.home"), ".northwake/geo").apply { mkdirs() }.absolutePath
     override val geo: GeoService = DesktopGeoService()
     override val subscriptions: SubscriptionFetcher = DesktopSubscriptionFetcher()
     override val settings: SettingsStore = DesktopSettingsStore()

@@ -933,7 +933,7 @@ fun SubscriptionActionsSheet(
         subtitle = if (source == null) tr("${servers.size} серверов, добавлены вручную", "${servers.size} servers, added manually") else tr("${servers.size} серверов", "${servers.size} servers"),
         qrText = source,
         qrCaption = tr("Ссылка подписки даёт доступ ко всем серверам — показывайте её только своим устройствам. ", "The subscription link grants access to all servers — only show it to your own devices. ") +
-            tr("На приставке откройте «Принять с другого устройства» и отсканируйте код в Veil на телефоне.", "On the TV box open “Receive from another device” and scan the code in Veil on your phone."),
+            tr("На приставке откройте «Принять с другого устройства» и отсканируйте код в Northwake на телефоне.", "On the TV box open “Receive from another device” and scan the code in Northwake on your phone."),
         onShareQr = source?.let { { state.share(it) } },
         details = null,
         buildActions = { sheet ->

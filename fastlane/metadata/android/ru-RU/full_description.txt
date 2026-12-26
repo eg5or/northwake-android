@@ -1,4 +1,4 @@
-Veil — открытый VPN-клиент для Android и Android TV на ядре veil-core.
+Northwake — открытый VPN-клиент для Android и Android TV на ядре veil-core.
 
 Возможности:
 - Современные протоколы: VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, WireGuard, SOCKS, HTTP/HTTPS

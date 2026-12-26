@@ -21,12 +21,10 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
 }
 
-val isFdroid: Boolean = providers.gradleProperty("fdroid").isPresent
-
 val generateAppVersion by tasks.registering {
     val out = layout.buildDirectory.dir("generated/appVersion/commonMain/kotlin")
     val version = appVersion
-    val selfUpdateEnabled = !isFdroid
+    val selfUpdateEnabled = false
     inputs.property("version", version)
     inputs.property("selfUpdateEnabled", selfUpdateEnabled)
     outputs.dir(out)
@@ -42,9 +40,9 @@ val generateAppVersion by tasks.registering {
             |    const val NAME: String = "$version"
             |
             |    /** User-Agent подписки по умолчанию. */
-            |    const val USER_AGENT: String = "Veil/$version"
+            |    const val USER_AGENT: String = "Northwake/$version"
             |
-            |    /** Отключается при сборке с -Pfdroid (без self-update и REQUEST_INSTALL_PACKAGES). */
+            |    /** Northwake does not request APK installation permission. */
             |    const val SELF_UPDATE_ENABLED: Boolean = $selfUpdateEnabled
             |}
             |""".trimMargin(),
@@ -109,11 +107,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "org.veil.app"
+        applicationId = "io.github.eg5or.northwake.android"
         minSdk = 24
         targetSdk = 36
-        versionCode = 50299
-        versionName = "0.5.2"
+        versionCode = appVersionCode
+        versionName = appVersion
         if (!providers.gradleProperty("abiSplits").isPresent) {
             ndk {
                 abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
@@ -123,10 +121,6 @@ android {
 
     sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
     sourceSets["main"].res.srcDirs("src/androidMain/res")
-    if (!isFdroid) {
-        sourceSets["debug"].manifest.srcFile("src/selfUpdate/AndroidManifest.xml")
-        sourceSets["release"].manifest.srcFile("src/selfUpdate/AndroidManifest.xml")
-    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
@@ -135,12 +129,12 @@ android {
 
     signingConfigs {
         create("release") {
-            val store = providers.environmentVariable("VEIL_KEYSTORE").orNull
+            val store = providers.environmentVariable("NORTHWAKE_KEYSTORE").orNull
             if (!store.isNullOrBlank()) {
                 storeFile = file(store)
-                storePassword = providers.environmentVariable("VEIL_KEYSTORE_PASSWORD").orNull
-                keyAlias = providers.environmentVariable("VEIL_KEY_ALIAS").orNull
-                keyPassword = providers.environmentVariable("VEIL_KEY_PASSWORD").orNull
+                storePassword = providers.environmentVariable("NORTHWAKE_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("NORTHWAKE_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("NORTHWAKE_KEY_PASSWORD").orNull
             }
         }
     }
@@ -156,29 +150,21 @@ android {
     }
 
     buildTypes {
-        val hasReleaseKeystore = !providers.environmentVariable("VEIL_KEYSTORE").orNull.isNullOrBlank()
+        val hasReleaseKeystore = !providers.environmentVariable("NORTHWAKE_KEYSTORE").orNull.isNullOrBlank()
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "Veil Dev"
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            manifestPlaceholders["appLabel"] = "Northwake Dev"
+            signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            manifestPlaceholders["appLabel"] = "Veil"
+            manifestPlaceholders["appLabel"] = "Northwake"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            if (hasReleaseKeystore) signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -203,7 +189,7 @@ compose.desktop {
         mainClass = "dev.local.veil.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Dmg, TargetFormat.Msi)
-            packageName = "Veil"
+            packageName = "Northwake"
 
             packageVersion = appVersionCore.split('.').let { (major, minor, patch) ->
                 "${maxOf(major.toInt(), 1)}.$minor.$patch"

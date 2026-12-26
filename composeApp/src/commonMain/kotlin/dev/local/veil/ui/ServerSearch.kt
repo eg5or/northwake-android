@@ -177,7 +177,7 @@ internal fun EmptyServers(
                             .clip(CachedMaterialShapes.Cookie9Sided)
                             .background(scheme.primaryContainer),
                     )
-                    VeilMark(
+                    NorthwakeMark(
                         size = if (tv) 60.dp else 72.dp,
                         background = scheme.primary,
                         foreground = scheme.onPrimary,
@@ -198,7 +198,7 @@ internal fun EmptyServers(
                 }
 
                 Text(
-                    tr("Добро пожаловать в Veil", "Welcome to Veil"),
+                    tr("Добро пожаловать в Northwake", "Welcome to Northwake"),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,

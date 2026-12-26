@@ -1,5 +1,5 @@
 name: Question
-description: Ask for help with setup, subscriptions, routing or using Veil on Android or Android TV.
+description: Ask for help with setup, subscriptions, routing or using Northwake on Android or Android TV.
 title: "[Question]: "
 labels: ["question"]
 body:
@@ -18,8 +18,8 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: Veil version
-      description: Shown in Settings → About → Veil.
+      label: Northwake version
+      description: Shown in Settings → About → Northwake.
       placeholder: "e.g. 0.3.2"
     validations:
       required: true

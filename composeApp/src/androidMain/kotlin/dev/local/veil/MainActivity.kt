@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
 
     private fun acceptLink(intent: Intent?) {
         val data = intent?.data ?: return
-        if (intent.action != Intent.ACTION_VIEW || data.scheme != "veil" || data.host != "pair") return
+        if (intent.action != Intent.ACTION_VIEW || data.scheme != "northwake" || data.host != "pair") return
         val address = data.getQueryParameter("u")?.let { Pairing.parse(it) } ?: return
         IncomingLinks.offer(address)
     }

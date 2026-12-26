@@ -29,7 +29,7 @@ class QrImageDecoderTest {
 
     @Test
     fun preservesUtf8AndDoesNotAcceptEmptyImages() {
-        val text = "Veil · Тест 日本語"
+        val text = "Northwake · Тест 日本語"
         assertEquals(text, decodeQrPixels(320, 320, pixels(text)))
         assertNull(decodeQrPixels(64, 64, IntArray(64 * 64) { -1 }))
     }

@@ -1,205 +1,52 @@
 <p align="center">
-  <img src=".github/assets/logo.png" width="128" height="128" alt="Veil">
+  <img src=".github/assets/logo.png" width="104" alt="Northwake">
 </p>
 
-<h1 align="center">Veil for Android</h1>
-
+<h1 align="center">Northwake for Android & TV</h1>
 <p align="center">
-  A fast, native VPN client for Android and Android TV.<br>
-  Free and open source.
-</p>
-
-<p align="center">
-  <a href="https://veil.faustyu.xyz">Website</a> ·
-  <a href="https://github.com/The-Veil-Foundation/veil-macos">macOS</a> ·
-  <a href="https://github.com/The-Veil-Foundation/veil-ios">iOS</a> ·
-  <a href="https://github.com/The-Veil-Foundation/veil-android/releases">Download</a> ·
-  <a href="https://github.com/The-Veil-Foundation/veil-android/issues">Issues</a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/The-Veil-Foundation/veil-android/releases/latest"><img src="https://img.shields.io/github/v/release/The-Veil-Foundation/veil-android?include_prereleases" alt="Release"></a>
-  <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
-  <a href="https://github.com/The-Veil-Foundation/veil-android/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Veil-Foundation/veil-android/ci.yml?branch=main&label=build" alt="Build"></a>
-  <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 7.0+">
-  <img src="https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin Multiplatform">
-  <img src="https://img.shields.io/badge/core-veil--core-orange" alt="veil-core">
-</p>
-
-<p align="center">
-  <a href="README.md">English</a> ·
   <a href="README.ru.md">Русский</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/eg5or/northwake-macos">Mac</a> ·
+  <a href="https://github.com/eg5or/northwake-ios">iPhone and iPad</a> ·
+  <a href="https://github.com/eg5or/northwake-android/actions/workflows/ci.yml">Builds</a>
 </p>
 
-<p align="center">
-  <img src=".github/assets/banner.png" width="100%" alt="Veil for Android">
-</p>
+**0.1.0 preview** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
 
----
+## What changes in Northwake
 
-Veil for Android is a Kotlin Multiplatform + Jetpack Compose client powered by **[veil-core](https://github.com/The-Veil-Foundation/veil-core)**
-(a unified Rust proxy & TUN engine based on [yzewe/ryNet](https://github.com/yzewe/ryNet)).
-It brings a clean Material 3 Expressive experience to Android phones, tablets, and Android TV:
-subscription profiles, one-tap connect, per-app split tunneling, and domain/IP routing — with
-zero trackers and no Google Play Services dependency.
+- **Recover after losing the network.** When Android restores a link with the same DNS, changes its addresses or routes, or validates internet access after a captive portal, the running tunnel receives a network refresh. Duplicate events and delayed callbacks from an old link are ignored. This uses Android callbacks without a polling timer, test URL or automatic app restart.
+- **Install alongside Veil.** Northwake has its own package, Android pairing scheme, Quick Settings title and TV launcher artwork. Existing Veil profiles stay in their own app storage.
+- **No APK updater.** The app does not query Veil's update service or request permission to install packages. The About screen links to both source projects.
 
-> **Disclaimer.** Veil is a client for proxy protocols intended for privacy, development,
-> and lawful circumvention of censorship. You are responsible for complying with the laws
-> and terms of service that apply to you. The bundled core is third-party software under
-> its own licence.
+[LinkRefresh](composeApp/src/commonMain/kotlin/dev/local/veil/core/LinkRefresh.kt) and its [tests](composeApp/src/commonTest/kotlin/dev/local/veil/core/LinkRefreshTest.kt) cover the recovery policy. Physical-device testing of Wi-Fi handoffs, sleep and TV controls is still needed.
 
-## Install
+## Use
 
-Download an APK from the [latest release](https://github.com/The-Veil-Foundation/veil-android/releases/latest):
+1. Open **Add** and import a full subscription URL, paste a server configuration or scan a QR code. Treat subscription URLs as credentials.
+2. Select a server, connect and approve Android's VPN prompt. Use the routing and split-tunnel settings to select which apps use the VPN.
+3. On Android TV, choose **Receive from phone** and open the pairing page from a phone on the same trusted local network. The local transfer uses HTTP. Avoid shared or untrusted networks.
 
-| File | Architecture |
+The inherited Kotlin/Compose client supports profiles including VLESS WebSocket and XHTTP, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, WireGuard, SOCKS and HTTP. Protocol support depends on the selected server and core version.
+
+## Build and test
+
+| Target | Requirements |
 | --- | --- |
-| `veil-<version>-arm64-v8a.apk` | Modern Android phones, tablets, and most TV boxes (recommended) |
-| `veil-<version>-armeabi-v7a.apk` | 32-bit ARMv7 phones and older Android TV boxes |
-| `veil-<version>-x86_64.apk` | Emulators and x86 devices |
+| Android and TV | Android 7.0 (API 24) or newer. ARM64, ARMv7 or x86_64 |
+| Shared Kotlin tests | JDK 21, Gradle wrapper |
+| APK | JDK 21, Android SDK platform 36, matching build tools |
 
-Allow installing from unknown sources when Android asks. Requires Android 7.0 (API 24) or later.
-In-app updates are available under **Settings → Check for updates**.
-
-## Features
-
-### Protocols
-
-A single Rust engine (**[veil-core](https://github.com/The-Veil-Foundation/veil-core)**) handles
-all protocols natively: **VLESS** (REALITY, TLS, Vision, post-quantum encryption, XHTTP, gRPC,
-WebSocket, HTTPUpgrade), **VMess AEAD**, **Trojan**, **Shadowsocks** (AEAD & 2022), **Hysteria2**,
-**TUIC v5**, **AnyTLS**, **WireGuard**, **SOCKS**, and **HTTP/HTTPS**.
-
-### Routing & split tunneling
-
-Presets for **Global**, **Bypass LAN**, **Bypass Russia**, and **Custom**, plus an ordered rule
-editor (`domain:`, `geosite:`, `keyword:`, `regexp:`, `geoip:`) with on-demand `geosite.dat` /
-`geoip.dat` databases and community rule lists. Per-app **split tunneling** lets you route all
-apps, exclude selected apps, or tunnel only selected apps.
-
-### Security & privacy
-
-- **No telemetry, no Google Play Services.** QR scanning uses Camera2 + ZXing locally; updates
-  come directly from GitHub Releases.
-- **Spoofer & HWID control.** Switch User-Agent (`Happ` / `Veil` / custom) and manage or
-  regenerate your device ID per subscription.
-- **Safe diagnostics & logs.** App, Tunnel, and Core log views mask credentials, URLs, hosts,
-  and IP addresses automatically when viewing or copying.
-- **Pinned core.** Gradle downloads pinned `veil-core` native libraries for all ABIs and verifies
-  their SHA-256 checksums.
-
-### Everything else
-
-- **Subscriptions** — supports plain links, base64 lists, Xray JSON configs, Mihomo / Clash YAML,
-  `happ://`, and `incy://`. Reads `Subscription-Userinfo`, `Profile-Title`, `Announce`,
-  `Support-Url`, and `Profile-Web-Page-Url`.
-- **QR & TV transfer** — scan QR codes with the camera, import QR from image files, or transfer
-  subscriptions from phone to Android TV over LAN.
-- **Live stats & probes** — 7-day traffic chart, real-time speed counters, packet-loss checks,
-  TCP / ICMP / HTTP latency testing, and speedtest.
-- **Material 3 Expressive** — spring motion, 7 color themes (including Material You and Pitch
-  Black), 4 switchable app icons, and full Android TV D-pad navigation.
-- **Tunnel controls** — pause/resume without dropping the session, auto-reconnect, IPv6, custom
-  MTU, FakeDNS, TLS fragmentation (`finalmask`), and internet sharing (local proxy or Shizuku).
-- **12 languages** — English, Русский, 中文, Español, हिन्दी, العربية (RTL), Français, Português,
-  Deutsch, 日本語, Bahasa Indonesia, Türkçe.
-
-## Usage
-
-1. **Add servers** — paste a subscription URL or `vless://` / `vmess://` / `trojan://` / `ss://` /
-   `hysteria2://` / `tuic://` / `anytls://` / `wireguard://` link, import a config file, or scan a
-   QR code.
-2. **Connect** — pick a server and tap the power button (or use the Quick Settings tile).
-3. **Route** — open the **Routing** tab to switch presets, configure per-app split tunneling, or
-   add custom domain/IP rules.
-4. **Stats & tools** — check 7-day traffic and live packet loss in **Stats**, or inspect logs and
-   spoofer settings in **Settings**.
-
-## How it works
-
-```
-Android apps ──► Android routing ──► TUN (VpnService.establish())
-                                        │ fd
-                                        ▼
-                               veil-core userspace TUN
-                                        │ rules, sniffing, DNS
-                                        ▼
-   VLESS / VMess / Trojan / SS / WireGuard / Hysteria2 / TUIC / AnyTLS
-                                        │
-                                        ▼
-                                      server
+```sh
+git clone https://github.com/eg5or/northwake-android.git
+cd northwake-android
+./gradlew --no-configuration-cache :composeApp:desktopTest
+./gradlew --no-configuration-cache :composeApp:assembleDebug
 ```
 
-`VeilVpnService` passes the TUN file descriptor to `veil-core` via JNI and protects outgoing
-sockets through `VpnService.protect`, while excluding Veil's own package from the tunnel to avoid
-routing loops.
+Find the APK under `composeApp/build/outputs/apk/debug/`. The debug application ID is `io.github.eg5or.northwake.android.debug`. CI checks the debug APK's package, installation permission and native libraries. Debug artifacts use development signing keys. No production-signed release is provided here.
 
-## Build from source
+The first Android build [fetches](Scripts/fetch-veil-core.sh) the upstream [veil-core 0.2.8](https://github.com/The-Veil-Foundation/veil-core/releases/tag/v0.2.8) JNI archive and checks its SHA-256. For per-ABI release builds use `./gradlew :composeApp:assembleRelease -PabiSplits`. Release builds are unsigned unless you supply `NORTHWAKE_KEYSTORE`, `NORTHWAKE_KEYSTORE_PASSWORD`, `NORTHWAKE_KEY_ALIAS` and `NORTHWAKE_KEY_PASSWORD` through your own signing environment.
 
-Requires JDK 21 and Android SDK 36.
+## License and credits
 
-```bash
-git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-android
-
-./gradlew :composeApp:assembleDebug
-```
-
-Gradle downloads pinned `veil-core` libraries for `arm64-v8a`, `armeabi-v7a`, and `x86_64` and
-verifies SHA-256 automatically.
-
-```bash
-./gradlew :composeApp:desktopTest
-./gradlew :composeApp:assembleRelease -PabiSplits
-```
-
-For signed release APKs, provide `VEIL_KEYSTORE`, `VEIL_KEYSTORE_PASSWORD`, `VEIL_KEY_ALIAS`, and
-`VEIL_KEY_PASSWORD` environment variables.
-
-## Other platforms
-
-- **macOS** — [veil-macos](https://github.com/The-Veil-Foundation/veil-macos), a native SwiftUI
-  client with System Proxy and TUN modes.
-- **iOS / iPadOS** — [veil-ios](https://github.com/The-Veil-Foundation/veil-ios), native SwiftUI
-  client for iPhone and iPad.
-
-## Project layout
-
-```
-composeApp/src/
-  commonMain/kotlin/dev/local/veil/
-    core/        ProxyConfig, LinkParser, TunnelProfile, AppSettings
-    platform/    AppContainer, VpnController, LogProvider, UpdateService
-    ui/          App, screens, components, theme, motion
-  androidMain/   MainActivity, VeilVpnService, VeilCore, AndroidUpdateService
-  commonTest/    parser and config builder tests
-Scripts/         core download and APK packaging scripts
-```
-
-## Acknowledgements
-
-- [The-Veil-Foundation/veil-core](https://github.com/The-Veil-Foundation/veil-core) (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)) — unified Rust proxy & TUN engine
-- Rule databases: [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat),
-  [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat),
-  [v2fly](https://github.com/v2fly)
-- [ZXing](https://github.com/zxing/zxing) — offline QR decoding
-- [JetBrains Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) — UI framework
-
-## Star History
-
-<a href="https://star-history.com/#The-Veil-Foundation/veil-android&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=The-Veil-Foundation/veil-android&type=Date&theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=The-Veil-Foundation/veil-android&type=Date">
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=The-Veil-Foundation/veil-android&type=Date">
-  </picture>
-</a>
-
-## License
-
-Copyright (C) 2026 Daniil Shashimov.
-
-Veil for Android is free software, licensed under the **GNU Affero General Public License v3.0** —
-see [LICENSE](LICENSE). The bundled [veil-core](https://github.com/The-Veil-Foundation/veil-core)
-library (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)) is licensed under
-**GPL-3.0-or-later**.
+Modified by Northwake contributors on 2026-12-27. The original Veil contributors retain their copyright. This fork is distributed under [GNU AGPL v3](LICENSE). See [change history](CHANGELOG.md). The [Rust engine](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.8) and other dependencies retain their respective licenses.

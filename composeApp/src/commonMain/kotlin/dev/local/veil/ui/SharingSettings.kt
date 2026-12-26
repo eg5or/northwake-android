@@ -194,7 +194,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                     add {
                         SharingReadinessRow(
                             AppIcons.ShieldCheck,
-                            tr("Доступ Veil", "Veil access"),
+                            tr("Доступ Northwake", "Northwake access"),
                             if (shizuku.authorized) tr("Разрешён", "Granted") else tr("Не разрешён", "Not granted"),
                             shizuku.authorized,
                         )
@@ -219,7 +219,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                     } else if (!shizuku.authorized) {
                         add {
                             SegmentAction(
-                                title = tr("Разрешить доступ Veil", "Grant Veil access"),
+                                title = tr("Разрешить доступ Northwake", "Grant Northwake access"),
                                 icon = AppIcons.ShieldCheck,
                                 enabled = !status.busy,
                                 onClick = sharing::authorizeShizuku,
@@ -373,8 +373,8 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                         ) {
                             Text(
                                 if (experimental) tr(
-                                    "Перед запуском выключите обычную точку доступа. Veil подготовит туннель и включит её сам. На подключённых устройствах прокси настраивать не нужно. Работа зависит от прошивки.",
-                                    "Turn off the existing hotspot first. Veil prepares the tunnel and starts it for you. Connected devices need no proxy configuration. Support depends on the firmware.",
+                                    "Перед запуском выключите обычную точку доступа. Northwake подготовит туннель и включит её сам. На подключённых устройствах прокси настраивать не нужно. Работа зависит от прошивки.",
+                                    "Turn off the existing hotspot first. Northwake prepares the tunnel and starts it for you. Connected devices need no proxy configuration. Support depends on the firmware.",
                                 ) else tr(
                                     "Включите точку доступа Android и выберите её IP. На клиенте задайте HTTP или SOCKS5, порт, логин и пароль из карточки подключения.",
                                     "Enable the Android hotspot and select its IP. Enter HTTP or SOCKS5, port, username and password on the client.",

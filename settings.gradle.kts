@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Veil"
+rootProject.name = "Northwake"
 include(":composeApp")

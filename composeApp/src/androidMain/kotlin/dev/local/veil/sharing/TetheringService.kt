@@ -133,7 +133,7 @@ class TetheringService(context: Context) : ITetheringService.Stub() {
                 }
                 "hashCode" -> System.identityHashCode(proxy)
                 "equals" -> proxy === args?.firstOrNull()
-                "toString" -> "Veil tethering observer"
+                "toString" -> "Northwake tethering observer"
                 else -> null
             }
         }

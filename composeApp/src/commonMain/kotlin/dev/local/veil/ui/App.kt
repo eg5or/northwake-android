@@ -360,25 +360,25 @@ fun App(container: AppContainer) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    VeilMark(
+                                    NorthwakeMark(
                                         34.dp,
                                         background = MaterialTheme.colorScheme.primaryContainer,
                                         foreground = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
-                                    Text("Veil", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text("Northwake", maxLines = 1, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 }
                             } else {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    VeilMark(
+                                    NorthwakeMark(
                                         40.dp,
                                         background = MaterialTheme.colorScheme.primary,
                                         foreground = MaterialTheme.colorScheme.onPrimary,
                                     )
                                     Column {
-                                        Text("Veil", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                        Text("Northwake", maxLines = 1, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                         Text(
                                             when {
                                                 status.reconnecting -> tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")

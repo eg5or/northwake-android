@@ -56,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,7 +64,7 @@ import dev.local.veil.platform.VpnPhase
 import dev.local.veil.platform.VpnStatus
 
 @Composable
-fun VeilMark(
+fun NorthwakeMark(
     size: androidx.compose.ui.unit.Dp = 36.dp,
     modifier: Modifier = Modifier,
     background: Color = MaterialTheme.colorScheme.primaryContainer,
@@ -73,47 +72,25 @@ fun VeilMark(
 ) {
     Canvas(modifier.size(size)) {
         drawCircle(color = background, radius = this.size.minDimension / 2f)
-        val s = this.size.minDimension / 192f
-        val offset = (this.size.minDimension - 132.5f * s) / 2f
-        translate(left = offset, top = offset) {
-            scale(
-                scale = s,
-                pivot = androidx.compose.ui.geometry.Offset.Zero,
-            ) {
-                drawPath(leftShieldPath(), foreground)
-                drawPath(rightShieldPath(), foreground)
-            }
+        scale(this.size.minDimension / 1024f, pivot = Offset.Zero) {
+            drawPath(northwakeSail, foreground)
+            drawPath(northwakeShade, foreground.copy(alpha = 0.62f))
+            drawPath(northwakeWake, foreground.copy(alpha = 0.82f))
         }
     }
 }
 
-private fun leftShieldPath(): androidx.compose.ui.graphics.Path =
-    androidx.compose.ui.graphics.Path().apply {
-        moveTo(71.55f, 14.575f)
-        lineTo(21.2f, 31.8f)
-        lineTo(21.2f, 64.925f)
-        cubicTo(21.2f, 88.775f, 34.45f, 106f, 53f, 116.6f)
-        lineTo(60.95f, 98.05f)
-        cubicTo(47.7f, 90.1f, 39.75f, 79.5f, 39.75f, 63.6f)
-        lineTo(39.75f, 45.05f)
-        lineTo(64.925f, 35.775f)
-        lineTo(71.55f, 14.575f)
-        close()
-    }
+private val northwakeShade = androidx.compose.ui.graphics.vector.PathParser()
+    .parsePathString("M628 150 Q637 151 641 163 L872 732 Q882 757 858 743 L505 544 Z")
+    .toPath()
 
-private fun rightShieldPath(): androidx.compose.ui.graphics.Path =
-    androidx.compose.ui.graphics.Path().apply {
-        moveTo(86.125f, 19.875f)
-        lineTo(111.3f, 29.15f)
-        lineTo(111.3f, 63.6f)
-        cubicTo(111.3f, 87.45f, 98.05f, 106f, 70.225f, 120.575f)
-        lineTo(78.175f, 94.075f)
-        cubicTo(87.45f, 84.8f, 92.75f, 74.2f, 92.75f, 62.275f)
-        lineTo(92.75f, 43.725f)
-        lineTo(79.5f, 38.425f)
-        lineTo(86.125f, 19.875f)
-        close()
-    }
+private val northwakeSail = androidx.compose.ui.graphics.vector.PathParser()
+    .parsePathString("M612 160 Q622 148 631 150 L462 540 L148 712 Q124 725 140 704 Z")
+    .toPath()
+
+private val northwakeWake = androidx.compose.ui.graphics.vector.PathParser()
+    .parsePathString("M159 826 Q142 830 155 818 C269 735 397 608 505 638 C627 672 679 781 865 808 Q880 811 866 817 C697 893 581 770 465 765 C367 761 281 817 159 826 Z")
+    .toPath()
 
 @Composable
 private fun rememberConnectedSeconds(
@@ -518,7 +495,7 @@ fun CompactStatusBar(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                (checkingServer ?: server)?.name ?: status.serverName.ifBlank { "Veil" },
+                (checkingServer ?: server)?.name ?: status.serverName.ifBlank { "Northwake" },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,

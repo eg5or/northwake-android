@@ -162,7 +162,7 @@ private fun SettingsIndex(state: VeilState, status: VpnStatus, onPage: (Settings
     SegmentedGroup(rows = listOf(
         entry(SettingsPage.SUBSCRIPTIONS, tr("Подписок: ${state.subscriptions.size}", "Subscriptions: ${state.subscriptions.size}")),
         entry(SettingsPage.DIAGNOSTICS, tr("Туннель: ${status.phase.label}", "Tunnel: ${status.phase.label}")),
-        entry(SettingsPage.ABOUT, "Veil ${state.updates.appVersion}"),
+        entry(SettingsPage.ABOUT, "Northwake ${state.updates.appVersion}"),
     ))
 }
 
@@ -590,12 +590,12 @@ internal fun SettingsScreen(
                                 SegmentChoice(
                                     title = tr("Spoof as", "Spoof as"),
                                     subtitle = tr(
-                                        "Каким клиентом Veil представляется при загрузке подписок",
-                                        "Which client Veil identifies as when fetching subscriptions",
+                                        "Каким клиентом Northwake представляется при загрузке подписок",
+                                        "Which client Northwake identifies as when fetching subscriptions",
                                     ),
                                     options = listOf(
                                         SpoofPreset.HAPP to "Happ",
-                                        SpoofPreset.VEIL to "Veil",
+                                        SpoofPreset.VEIL to "Northwake",
                                         SpoofPreset.CUSTOM to tr("Свой", "Custom"),
                                     ).map { (preset, label) ->
                                         SegmentOption(label, settings.spoofPreset == preset) {
@@ -767,7 +767,7 @@ internal fun SettingsScreen(
                                     title = tr("Поделиться диагностикой", "Share diagnostics"),
                                     subtitle = tr("Без адресов, ссылок, ключей и логов", "No addresses, links, keys or logs"),
                                     onClick = {
-                                        state.share("Veil ${state.updates.appVersion}\n" + dev.local.veil.core.diagnosticSummary(state.servers, state.subscriptions.size))
+                                        state.share("Northwake ${state.updates.appVersion}\n" + dev.local.veil.core.diagnosticSummary(state.servers, state.subscriptions.size))
                                     },
                                     icon = AppIcons.Document,
                                 )
@@ -806,16 +806,16 @@ internal fun SettingsScreen(
                         rows = listOf(
                             {
                                 SegmentAction(
-                                    title = tr("Telegram-канал", "Telegram channel"),
-                                    subtitle = "t.me/veilclient",
-                                    onClick = { state.updates.openUrl(TELEGRAM_CHANNEL_URL) },
-                                    icon = AppIcons.Send,
+                                    title = tr("Исходный проект", "Original project"),
+                                    subtitle = "Veil for Android · AGPL-3.0",
+                                    onClick = { state.updates.openUrl(UPSTREAM_URL) },
+                                    icon = AppIcons.OpenInNew,
                                 )
                             },
                             {
                                 SegmentAction(
-                                    title = tr("GitHub · Veil Android", "GitHub · Veil Android"),
-                                    subtitle = "The-Veil-Foundation/veil-android",
+                                    title = tr("GitHub · Northwake Android", "GitHub · Northwake Android"),
+                                    subtitle = "eg5or/northwake-android",
                                     onClick = { state.updates.openSource() },
                                     icon = AppIcons.OpenInNew,
                                 )
@@ -1003,7 +1003,7 @@ private fun SpooferUserAgentInput(
     )
 }
 
-private const val TELEGRAM_CHANNEL_URL = "https://t.me/veilclient"
+private const val UPSTREAM_URL = "https://github.com/The-Veil-Foundation/veil-android"
 
 @Composable
 private fun colorThemeTitle(theme: ColorTheme): String = when (theme) {
@@ -1019,7 +1019,7 @@ private fun colorThemeTitle(theme: ColorTheme): String = when (theme) {
 @Composable
 private fun spoofPresetTitle(preset: SpoofPreset): String = when (preset) {
     SpoofPreset.HAPP -> "Happ"
-    SpoofPreset.VEIL -> "Veil"
+    SpoofPreset.VEIL -> "Northwake"
     SpoofPreset.CUSTOM -> tr("Свой", "Custom")
 }
 
@@ -1178,7 +1178,7 @@ private fun AppIconPicker(
                                     .padding(3.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                VeilMark(size = 38.dp, background = bg, foreground = fg)
+                                NorthwakeMark(size = 38.dp, background = bg, foreground = fg)
                             }
                             Text(
                                 appIconTitle(style),
@@ -1237,13 +1237,13 @@ private fun AboutHeroCard(
                         .clip(CachedMaterialShapes.Cookie9Sided)
                         .background(scheme.primaryContainer),
                 )
-                VeilMark(
+                NorthwakeMark(
                     size = 58.dp,
                     background = scheme.primary,
                     foreground = scheme.onPrimary,
                 )
             }
-            Text("Veil", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Northwake", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -29,15 +29,15 @@ import kotlinx.coroutines.flow.asStateFlow
 class VeilVpnService : VpnService() {
 
     companion object {
-        private const val ACTION_FAVORITE = "dev.local.veil.FAVORITE"
+        private const val ACTION_FAVORITE = "io.github.eg5or.northwake.android.FAVORITE"
         private const val EXTRA_FAVORITE = "favorite"
-        private const val ACTION_CONNECT_SELECTED = "dev.local.veil.CONNECT_SELECTED"
-        const val ACTION_START = "dev.local.veil.START"
-        const val ACTION_STOP = "dev.local.veil.STOP"
-        const val ACTION_RELOAD = "dev.local.veil.RELOAD"
-        const val ACTION_PAUSE = "dev.local.veil.PAUSE"
-        const val ACTION_UPDATE_NOTIFICATION = "dev.local.veil.UPDATE_NOTIFICATION"
-        const val ACTION_DISMISS_NOTIFICATION = "dev.local.veil.DISMISS_NOTIFICATION"
+        private const val ACTION_CONNECT_SELECTED = "io.github.eg5or.northwake.android.CONNECT_SELECTED"
+        const val ACTION_START = "io.github.eg5or.northwake.android.START"
+        const val ACTION_STOP = "io.github.eg5or.northwake.android.STOP"
+        const val ACTION_RELOAD = "io.github.eg5or.northwake.android.RELOAD"
+        const val ACTION_PAUSE = "io.github.eg5or.northwake.android.PAUSE"
+        const val ACTION_UPDATE_NOTIFICATION = "io.github.eg5or.northwake.android.UPDATE_NOTIFICATION"
+        const val ACTION_DISMISS_NOTIFICATION = "io.github.eg5or.northwake.android.DISMISS_NOTIFICATION"
         const val EXTRA_CONFIG = "config"
         const val EXTRA_MTU = "mtu"
         const val EXTRA_IPV6 = "ipv6"
@@ -399,7 +399,7 @@ class VeilVpnService : VpnService() {
 
     private fun openTun(params: TunnelParams): ParcelFileDescriptor? {
         val builder = Builder()
-            .setSession("Veil")
+            .setSession("Northwake")
             .setMtu(params.mtu)
             .addAddress(TunAddress.IPV4, TunAddress.IPV4_PREFIX)
             .addRoute("0.0.0.0", 0)

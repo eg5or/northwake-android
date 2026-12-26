@@ -130,7 +130,7 @@ class AndroidInternetSharing private constructor(private val context: Context) :
     override fun startShizuku() = start(SharingMode.SHIZUKU) { epoch ->
         check(shizukuSupported) { "Shizuku sharing requires Android 13 or newer" }
         check(Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            "Start Shizuku and grant Veil permission first"
+            "Start Shizuku and grant Northwake permission first"
         }
         stopResources()
         val service = bind()

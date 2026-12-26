@@ -1,4 +1,14 @@
-# Changelog / История изменений
+# Northwake for Android and TV
+
+## 0.1.0 preview · 2026-12-27
+
+- Recheck the live Android tunnel after a network loss, path change or renewed network validation even when the DNS addresses stay the same.
+- Isolate the Android application ID, pairing intent, desktop preview storage, launcher icons and signing options from the upstream app.
+- Remove APK installation privileges, in-app self-update and upstream release checks.
+- Verify Gradle 8.14.8 downloads and build the Android debug APK in read-only CI.
+
+## Upstream history
+
 
 All notable changes to Veil for Android are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).

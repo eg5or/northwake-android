@@ -47,8 +47,8 @@ class QrMatrix(val size: Int, private val bits: BooleanArray) {
 expect fun encodeQr(text: String): QrMatrix?
 
 /**
- * Styled QR card matching Veil iOS in Material 3 Expressive:
- * rounded dots, sculpted 7×7 finder eyes, a centered Veil shield badge
+ * Styled QR card matching Northwake iOS in Material 3 Expressive:
+ * rounded dots, sculpted 7×7 finder eyes, a centered Northwake mark badge
  * (covered by Level-H error correction), cached into two Paths for 120 FPS rendering.
  */
 @Composable
@@ -163,7 +163,7 @@ fun QrCode(
                             .background(Color.White, RoundedCornerShape(logoSide * 0.28f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        VeilMark(
+                        NorthwakeMark(
                             size = logoSide * 0.78f,
                             background = brandTint,
                             foreground = Color.White,

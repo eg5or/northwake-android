@@ -1,10 +1,10 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Veil website
-    url: https://veil.faustyu.xyz
+  - name: Northwake project
+    url: https://github.com/eg5or/northwake-android
     about: Feature overview, screenshots and download information.
   - name: Latest release and changelog
-    url: https://github.com/The-Veil-Foundation/veil-android/releases
+    url: https://github.com/eg5or/northwake-android/releases
     about: Download the latest APK and check what changed.
   - name: Veil Core (engine) issues
     url: https://github.com/The-Veil-Foundation/veil-core/issues

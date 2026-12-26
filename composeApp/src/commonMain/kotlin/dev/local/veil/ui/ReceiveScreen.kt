@@ -148,7 +148,7 @@ fun ReceiveScreen(state: VeilState, modifier: Modifier = Modifier) {
                     title = tr("Как отправить", "How to send"),
                     icon = AppIcons.Qr,
                     rows = listOf(
-                        tr("Откройте Veil на другом устройстве.", "Open Veil on the other device."),
+                        tr("Откройте Northwake на другом устройстве.", "Open Northwake on the other device."),
                         tr("Нажмите «+», затем «Сканировать QR».", "Tap “+”, then “Scan QR”."),
                         tr("Наведите камеру на код и подтвердите отправку.", "Point the camera at the code and confirm."),
                     ).mapIndexed { index, step ->
@@ -185,7 +185,7 @@ fun ReceiveScreen(state: VeilState, modifier: Modifier = Modifier) {
                     ) {
                         AppIcon(AppIcons.Wifi, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            tr("Передача идёт только внутри вашей сети, адрес действует, пока открыт этот экран. Нет Veil на втором устройстве? Отсканируйте код камерой — откроется страница, куда можно вставить ссылку.", "Transfer stays inside your network; the address works while this screen is open. No Veil on the other device? Scan the code with the camera — a page opens where you can paste a link."),
+                            tr("Передача идёт только внутри вашей сети, адрес действует, пока открыт этот экран. Нет Northwake на втором устройстве? Отсканируйте код камерой — откроется страница, куда можно вставить ссылку.", "Transfer stays inside your network; the address works while this screen is open. No Northwake on the other device? Scan the code with the camera — a page opens where you can paste a link."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -71,7 +71,7 @@ internal fun BackgroundSettings(state: VeilState) {
                     subtitle = tr("Страна определяется по флагу или названию сервера", "Country comes from the flag or server name"),
                     options = buildList {
                         add(SegmentOption(tr("По стране", "Country"), settings.backgroundMode == BackgroundMode.COUNTRY) { choose(BackgroundMode.COUNTRY) })
-                        add(SegmentOption("Veil", settings.backgroundMode == BackgroundMode.VEIL) { choose(BackgroundMode.VEIL) })
+                        add(SegmentOption("Northwake", settings.backgroundMode == BackgroundMode.VEIL) { choose(BackgroundMode.VEIL) })
                         if (hasPhoto) add(SegmentOption(tr("Моё фото", "My photo"), settings.backgroundMode == BackgroundMode.PHOTO) { choose(BackgroundMode.PHOTO) })
                     },
                 )
@@ -84,7 +84,7 @@ internal fun BackgroundSettings(state: VeilState) {
                 )
             }
             if (hasPhoto) add {
-                SegmentAction(tr("Удалить фон из Veil", "Remove photo from Veil"), icon = AppIcons.Trash,
+                SegmentAction(tr("Удалить фон из Northwake", "Remove photo from Northwake"), icon = AppIcons.Trash,
                     onClick = remove)
             }
         },

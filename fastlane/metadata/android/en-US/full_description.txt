@@ -1,4 +1,4 @@
-Veil is an open-source VPN client for Android and Android TV powered by veil-core.
+Northwake is an open-source VPN client for Android and Android TV powered by veil-core.
 
 Features:
 - Modern proxy protocols: VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, WireGuard, SOCKS, HTTP/HTTPS

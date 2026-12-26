@@ -3,6 +3,8 @@ package dev.local.veil.platform
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
+import dev.local.veil.core.LinkRefresh
 import dev.local.veil.core.SharingConfig
 import dev.local.veil.core.hostNamesJsonArray
 import dev.yzewe.rynet.core.Native
@@ -52,21 +54,49 @@ internal object VeilCore {
         this@dnsJson?.dnsServers?.forEach { server -> server.hostAddress?.let { add(it) } }
     }
 
+    // DNS can stay identical while Android replaces an address or default route.
+    // Keep only an in-memory snapshot in this live monitor. Never log the path.
+    private data class LinkPath(
+        val device: String?,
+        val addresses: Set<android.net.LinkAddress>,
+        val routes: Set<android.net.RouteInfo>,
+        val dns: JsonArray,
+    )
+
+    private fun LinkProperties.snapshot() =
+        LinkPath(interfaceName, linkAddresses.toSet(), routes.toSet(), dnsJson())
+
     private class NetworkMonitor(
         private val manager: ConnectivityManager,
-        private var current: Network?,
-        private var dns: JsonArray,
+        network: Network?,
+        initial: LinkProperties?,
     ) : ConnectivityManager.NetworkCallback() {
+        private val state = LinkRefresh(network, initial?.snapshot())
+        private var dns = initial.dnsJson()
+
         fun register() = manager.registerDefaultNetworkCallback(this)
         fun unregister() = manager.unregisterNetworkCallback(this)
 
-        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
-            val next = properties.dnsJson()
+        private inline fun active(block: () -> Unit) {
             synchronized(VeilCore) {
-                if (this !== networkMonitor || handle == 0L || (network == current && next == dns)) return
-                current = network
-                dns = next
-                Native.networkChanged(handle, next.toString())
+                if (this === networkMonitor && handle != 0L) block()
+            }
+        }
+
+        override fun onAvailable(network: Network) = active { state.available(network) }
+
+        override fun onLost(network: Network) = active { state.lost(network) }
+
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = active {
+            val valid = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (state.validation(network, valid)) Native.networkChanged(handle, dns.toString())
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = active {
+            val path = properties.snapshot()
+            if (state.changed(network, path)) {
+                dns = path.dns
+                Native.networkChanged(handle, dns.toString())
             }
         }
     }
@@ -164,7 +194,8 @@ internal object VeilCore {
         val json = Json.parseToJsonElement(config).jsonObject
         val connectivity = service.getSystemService(ConnectivityManager::class.java)
         val network = connectivity?.activeNetwork
-        val systemDns = connectivity?.getLinkProperties(network).dnsJson()
+        val initialLink = connectivity?.getLinkProperties(network)
+        val systemDns = initialLink.dnsJson()
         val optionsJson = buildOptionsJson(service, json, systemDns, launch)
         val profileId = AndroidTunnelConfig.profileId(json)
         val hosts = launch.bootstrapHostsJson.ifBlank { "{}" }
@@ -173,7 +204,7 @@ internal object VeilCore {
         check(handle != 0L) { "veil-core failed to start" }
         activeService = service
         if (connectivity != null) {
-            val monitor = NetworkMonitor(connectivity, network, systemDns)
+            val monitor = NetworkMonitor(connectivity, network, initialLink)
             monitor.register()
             networkMonitor = monitor
         }

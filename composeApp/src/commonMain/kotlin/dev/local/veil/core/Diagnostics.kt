@@ -1,7 +1,7 @@
 package dev.local.veil.core
 
 fun diagnosticSummary(servers: List<ProxyConfig>, subscriptionCount: Int): String = buildString {
-    appendLine("Veil diagnostics v1")
+    appendLine("Northwake diagnostics v1")
     appendLine("Privacy: names, addresses, URLs, keys, device IDs and logs omitted.")
     appendLine("Servers: ${servers.size}")
     appendLine("Subscriptions: $subscriptionCount")

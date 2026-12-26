@@ -142,8 +142,8 @@ internal fun CommunityPage(state: VeilState, modifier: Modifier, onBack: () -> U
 
         Text(
             tr(
-                "Списки из проекта allow-domains: выберите сервис или регион, и Veil сам добавит правило.",
-                "Lists from the allow-domains project: pick a service or region and Veil adds the rule for you.",
+                "Списки из проекта allow-domains: выберите сервис или регион, и Northwake сам добавит правило.",
+                "Lists from the allow-domains project: pick a service or region and Northwake adds the rule for you.",
             ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

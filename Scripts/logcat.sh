@@ -6,8 +6,8 @@
 #   ./Scripts/logcat.sh crash      # только падения
 #   ./Scripts/logcat.sh core       # только строки veil-core
 set -uo pipefail
-ADB="$HOME/Android/platform-tools/adb"
-PKG="org.veil.app"
+ADB="${ADB:-adb}"
+PKG="${PKG:-io.github.eg5or.northwake.android.debug}"
 
 case "${1:-app}" in
   all)
@@ -17,20 +17,12 @@ case "${1:-app}" in
     "$ADB" logcat -v color -b crash '*:E'
     ;;
   core)
-    "$ADB" logcat -v color -s rynet:* VeilCore:*
+    "$ADB" logcat -v color -s 'rynet:*' 'VeilCore:*'
     ;;
   *)
     PID=$("$ADB" shell pidof -s "$PKG" | tr -d '\r')
     if [ -z "$PID" ]; then
-      echo "Приложение не запущено. Ставлю и открываю…"
-      APK="$(dirname "$0")/../composeApp/build/outputs/apk/debug/composeApp-debug.apk"
-      "$ADB" install -r "$APK" >/dev/null 2>&1
-      "$ADB" shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-      sleep 2
-      PID=$("$ADB" shell pidof -s "$PKG" | tr -d '\r')
-    fi
-    if [ -z "$PID" ]; then
-      echo "Не удалось запустить $PKG — смотрите ./Scripts/logcat.sh all"
+      echo "Сначала запустите $PKG на выбранном устройстве."
       exit 1
     fi
     echo "PID $PID — Ctrl+C чтобы выйти"
