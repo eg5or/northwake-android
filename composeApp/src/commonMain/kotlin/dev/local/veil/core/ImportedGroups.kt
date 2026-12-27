@@ -19,7 +19,10 @@ fun mergeImportedGroups(
             name = old?.name ?: group.name,
             source = source,
             memberIds = members,
-            selectedId = old?.selectedId?.takeIf { it in members } ?: members.first(),
+            // Keep a missing manual choice unresolved instead of switching to the first member.
+            selectedId = old?.selectedId?.takeIf {
+                it in members || (old.kind == GroupKind.SELECTOR && group.kind == GroupKind.SELECTOR)
+            } ?: members.first(),
         )
     }
     val names = imported.mapTo(HashSet()) { it.sourceName }

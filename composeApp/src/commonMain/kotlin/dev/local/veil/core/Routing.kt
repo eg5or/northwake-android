@@ -317,7 +317,9 @@ data class ServerGroup(
 
     fun representative(servers: List<ProxyConfig>): ProxyConfig? {
         val members = members(servers)
-        val chosen = members.firstOrNull { it.id == selectedId } ?: members.firstOrNull() ?: return null
+        val chosen = members.firstOrNull { it.id == selectedId }
+            ?: if (kind == GroupKind.SELECTOR && selectedId != null) return null
+            else members.firstOrNull() ?: return null
         return chosen.copy(id = id, name = name, balanced = members.size)
     }
 }

@@ -8,6 +8,8 @@
     <string name="vpn_controls_error">VPN error</string>
     <string name="vpn_controls_permission">Allow the VPN connection in Northwake</string>
     <string name="vpn_controls_add_server">Add a server in Northwake first</string>
+    <string name="vpn_controls_choose_server">Choose a server in Northwake before connecting</string>
+    <string name="vpn_widget_choose_server">Choose a server</string>
     <string name="vpn_controls_unsupported">The selected server is unsupported</string>
     <string name="vpn_controls_select_apps">Select apps for split tunneling in Northwake</string>
     <string name="vpn_widget_description">Toggle VPN, see connection time and cycle favorite servers</string>

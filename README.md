@@ -10,9 +10,11 @@
   <a href="https://github.com/eg5or/northwake-android/actions/workflows/ci.yml">Builds</a>
 </p>
 
-**0.1.0 preview** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
+**0.1.1 preview** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
 
 ## What changes in Northwake
+
+- **Keep your choice on refresh.** The first import into an empty list selects the first supported server. Later connections use the saved ID. If that server disappears, choose a new one in the app before reconnecting. Auto-connect and the widget wait for your choice even if a different server has the same name. An existing connection can still be disconnected.
 
 - **Recover after losing the network.** When Android restores a link with the same DNS, changes its addresses or routes, or validates internet access after a captive portal, the running tunnel receives a network refresh. Duplicate events and delayed callbacks from an old link are ignored. This uses Android callbacks without a polling timer, test URL or automatic app restart.
 - **Install alongside Veil.** Northwake has its own package, Android pairing scheme, Quick Settings title and TV launcher artwork. Existing Veil profiles stay in their own app storage.

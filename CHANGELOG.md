@@ -1,5 +1,11 @@
 # Northwake for Android and TV
 
+## 0.1.1 preview · 2026-12-27
+
+- Require an explicit selection when a saved exit disappears from a subscription or a manual selector. Keep automatic groups separate.
+- Keep the same choice across startup, refresh, saved VPN profiles and home screen controls. The widget opens the app when it needs a selection.
+- Test missing IDs, duplicate names, empty lists and explicit first imports. Check the APK signature and version in CI.
+
 ## 0.1.0 preview · 2026-12-27
 
 - Recheck the live Android tunnel after a network loss, path change or renewed network validation even when the DNS addresses stay the same.

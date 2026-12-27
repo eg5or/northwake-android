@@ -158,7 +158,10 @@ class VeilVpnWidget : AppWidgetProvider() {
                 .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS)
             val state = context.getString(status.phase.controlLabel)
-            val name = servers.name?.takeIf { it.isNotBlank() } ?: context.getString(R.string.vpn_controls_title)
+            val needsSelection = servers.selected == null && !status.isConnected
+            val name = servers.name?.takeIf { it.isNotBlank() }
+                ?: if (needsSelection) context.getString(R.string.vpn_widget_choose_server)
+                else status.serverName.ifBlank { context.getString(R.string.vpn_controls_title) }
             val timer = status.isConnected && status.connectedSince > 0
             val elapsed = (System.currentTimeMillis() - status.connectedSince).coerceAtLeast(0)
             val canSwitch = servers.canSwitch && !status.isBusy
@@ -184,8 +187,12 @@ class VeilVpnWidget : AppWidgetProvider() {
                 if (status.isConnected) R.drawable.vpn_widget_on else R.drawable.vpn_widget_off)
             setInt(R.id.vpn_widget_icon, "setColorFilter",
                 if (status.isConnected) context.getColor(R.color.widget_power_ink) else Color.WHITE)
-            setContentDescription(R.id.vpn_widget_power, if (status.isBusy) state else activate)
-            setOnClickPendingIntent(R.id.vpn_widget_power, if (servers.selected == null && !status.isConnected) open else VpnControlActivity.pendingIntent(context))
+            setContentDescription(R.id.vpn_widget_power, when {
+                needsSelection -> context.getString(R.string.vpn_widget_open)
+                status.isBusy -> state
+                else -> activate
+            })
+            setOnClickPendingIntent(R.id.vpn_widget_power, if (needsSelection) open else VpnControlActivity.pendingIntent(context))
             show(R.id.vpn_widget_gap, !compact)
             show(R.id.vpn_widget_rail, !compact)
             show(R.id.vpn_widget_prev, !compact && canSwitch)

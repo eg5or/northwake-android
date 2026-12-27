@@ -2,11 +2,12 @@ package dev.local.veil.controls
 
 import dev.local.veil.core.AppSettings
 import dev.local.veil.core.ProxyConfig
+import dev.local.veil.core.resolveSavedServer
 
 /** Use the saved server order, independent of temporary search and ping filters. */
 internal class WidgetServers(servers: List<ProxyConfig>, settings: AppSettings, selectedId: String?) {
     private val group = settings.groups.firstOrNull { it.id == selectedId }
-    val selected = group?.representative(servers) ?: servers.firstOrNull { it.id == selectedId } ?: servers.firstOrNull()
+    val selected = resolveSavedServer(selectedId, servers, settings.groups)
     val name = selected?.let { settings.annotations[it.id]?.nameOverride?.ifBlank { it.name } ?: it.name }
     private val favorites = servers.filter { server ->
         val note = settings.annotations[server.id]
@@ -14,7 +15,7 @@ internal class WidgetServers(servers: List<ProxyConfig>, settings: AppSettings, 
     }
     val count = favorites.size
     val index = if (group == null) favorites.indexOfFirst { it.id == selected?.id } else -1
-    val canSwitch = count > 1 || (count == 1 && index < 0)
+    val canSwitch = selected != null && (count > 1 || (count == 1 && index < 0))
 
     fun neighbor(next: Boolean): ProxyConfig? {
         if (!canSwitch) return null

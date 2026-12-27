@@ -23,6 +23,8 @@ import dev.local.veil.core.SubscriptionPayload
 import dev.local.veil.core.TransferPayload
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.newId
+import dev.local.veil.core.resolveSavedServer
+import dev.local.veil.core.selectionAfterImport
 import dev.local.veil.platform.AppContainer
 import dev.local.veil.platform.AppEntry
 import dev.local.veil.platform.ReceiveSession
@@ -84,15 +86,16 @@ class VeilState(
             val loadedSettings = container.settings.load()
             val s = container.store.load()
             val subs = container.store.loadSubscriptions()
-            val sel = container.store.loadSelectedId() ?: s.firstOrNull()?.id
+            val sel = container.store.loadSelectedId()
             community.load(loadedSettings.communityLists)
             withContext(Dispatchers.Main) {
                 servers = s
                 subscriptions = subs
-                selectedId = sel
+                selectedId = resolveSavedServer(sel, s, settings.groups)?.id
+                if (sel != null && selectedId == null) reportMissingSelection()
                 subscriptionsLoaded = true
                 container.store.selectionChanges.collect { id ->
-                    if (id != null && id != selectedId) selectedId = id
+                    if (id != selectedId) selectedId = resolveSavedServer(id, servers, settings.groups)?.id
                 }
             }
         }
@@ -157,10 +160,24 @@ class VeilState(
         get() = settings.groups.firstOrNull { it.id == selectedId }
 
     val selected: ProxyConfig?
-        get() {
-            activeGroup?.representative(servers)?.let { return it }
-            return servers.firstOrNull { it.id == selectedId } ?: servers.firstOrNull()
-        }
+        get() = resolveSavedServer(selectedId, servers, settings.groups)
+
+    private fun reportMissingSelection() {
+        showBulletin(
+            tr(
+                "Выбранный сервер исчез из списка. Выберите другой для следующего подключения.",
+                "The selected server is no longer listed. Choose another before connecting again.",
+            ),
+            BulletinKind.ERROR,
+        )
+    }
+
+    private fun updateSelection(id: String?) {
+        if (id == selectedId) return
+        selectedId = id
+        container.store.saveSelectedId(id)
+        if (id == null) reportMissingSelection()
+    }
 
     val visibleServers: List<ProxyConfig>
         get() = servers.filter { settings.annotations[it.id]?.hidden != true }
@@ -211,10 +228,8 @@ class VeilState(
         val previous = selectedId
         if (id == previous || status?.isBusy == true || switchJob?.isActive == true) return
         val switching = status?.let { it.isConnected || it.isPaused } == true
+        val server = resolveSavedServer(id, servers, settings.groups) ?: return reportMissingSelection()
         val target = if (switching) {
-            val server = settings.groups.firstOrNull { it.id == id }?.representative(servers)
-                ?: servers.firstOrNull { it.id == id }
-                ?: return
             if (!server.isUsable) {
                 showBulletin(tr("Протокол ${server.proto.wire} недоступен", "Protocol ${server.proto.wire} is unavailable"), BulletinKind.ERROR)
                 return
@@ -222,18 +237,16 @@ class VeilState(
             server
         } else null
 
-        selectedId = id
-        container.store.saveSelectedId(id)
+        updateSelection(id)
         if (target == null) return
         switchJob = scope.launch {
             val options = tunnelOptions()
             container.vpn.reconnect(target, options).onFailure {
                 ensureActive()
-                val back = servers.firstOrNull { it.id == previous }
+                val back = resolveSavedServer(previous, servers, settings.groups)
                 if (back != null && back.id != target.id) {
-                    selectedId = back.id
-                    container.store.saveSelectedId(back.id)
-                    container.vpn.reconnect(back, options)
+                    updateSelection(back.id)
+                    container.vpn.reconnect(back, tunnelOptions())
                     showBulletin(tr("«${target.name}» не поднялся — вернули «${back.name}»", "“${target.name}” did not come up — reverted to “${back.name}”"), BulletinKind.ERROR)
                 } else {
                     showBulletin(it.message ?: tr("Не удалось переключить сервер", "Could not switch server"), BulletinKind.ERROR)
@@ -352,6 +365,7 @@ class VeilState(
 
     fun saveGroups(groups: List<ServerGroup>) {
         saveSettings(settings.copy(groups = groups))
+        updateSelection(selected?.id)
     }
 
     fun upsertGroup(group: ServerGroup) {
@@ -372,11 +386,6 @@ class VeilState(
 
     fun removeGroup(id: String) {
         saveGroups(settings.groups.filterNot { it.id == id })
-        if (selectedId == id) {
-            val fallback = servers.firstOrNull()?.id
-            selectedId = fallback
-            fallback?.let { container.store.saveSelectedId(it) }
-        }
     }
 
     fun annotationFor(serverId: String): NodeAnnotation =
@@ -776,10 +785,7 @@ class VeilState(
         subscriptions = subscriptions.filterNot { it.url == url }
         saveServersAsync(servers)
         container.store.saveSubscriptions(subscriptions)
-        if (servers.none { it.id == selectedId } && activeGroup?.representative(servers) == null) {
-            selectedId = servers.firstOrNull { !it.isPlaceholder }?.id ?: servers.firstOrNull()?.id
-            container.store.saveSelectedId(selectedId)
-        }
+        updateSelection(selected?.id)
         if (disconnect) {
             connectJob?.cancel()
             switchJob?.cancel()
@@ -849,11 +855,6 @@ class VeilState(
             container.store.saveSubscriptions(subscriptions)
         }
 
-        if (next.none { it.id == selectedId } && activeGroup?.representative(next) == null) {
-            selectedId = (next.firstOrNull { !it.isPlaceholder } ?: next.firstOrNull())?.id
-            container.store.saveSelectedId(selectedId)
-        }
-
         showBulletin(when {
             added > 0 -> buildString {
                 append(body.format.label).append(": +").append(added)
@@ -865,6 +866,7 @@ class VeilState(
             }
             else -> tr("Новых серверов нет — эти уже добавлены", "No new servers — these are already added")
         }, if (source != null) BulletinKind.SUCCESS else BulletinKind.INFO, subscriptionRefresh = replaceSource)
+        updateSelection(selectionAfterImport(selectedId, next, settings.groups, previousIds.isEmpty(), replaceSource))
         if (!replaceSource) operationBusy = false
         return null
     }
@@ -883,7 +885,9 @@ class VeilState(
         if (connectJob?.isActive == true) return
         val server = selected
         if (server == null) {
-            showBulletin(tr("Сначала добавьте сервер", "Add a server first"), BulletinKind.ERROR)
+            val prompt = if (servers.isEmpty()) tr("Сначала добавьте сервер", "Add a server first")
+                else tr("Выберите сервер для подключения", "Choose a server to connect")
+            showBulletin(prompt, BulletinKind.ERROR)
             return
         }
         if (!server.isUsable) {
@@ -975,10 +979,7 @@ class VeilState(
         if (next.size == servers.size) return
         servers = next
         saveServersAsync(next)
-        if (selectedId != null && selectedId in ids) {
-            selectedId = (next.firstOrNull { !it.isPlaceholder } ?: next.firstOrNull())?.id
-            container.store.saveSelectedId(selectedId)
-        }
+        updateSelection(selected?.id)
     }
 }
 

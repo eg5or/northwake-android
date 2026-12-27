@@ -7,6 +7,8 @@
     <string name="vpn_controls_error">Ошибка VPN</string>
     <string name="vpn_controls_permission">Разрешите VPN-подключение в Northwake</string>
     <string name="vpn_controls_add_server">Сначала добавьте сервер в Northwake</string>
+    <string name="vpn_controls_choose_server">Перед подключением выберите сервер в Northwake</string>
+    <string name="vpn_widget_choose_server">Выберите сервер</string>
     <string name="vpn_controls_unsupported">Выбранный сервер не поддерживается</string>
     <string name="vpn_controls_select_apps">Выберите приложения для раздельного туннелирования в Northwake</string>
     <string name="vpn_widget_description">Подключение, таймер и переключение избранных серверов</string>

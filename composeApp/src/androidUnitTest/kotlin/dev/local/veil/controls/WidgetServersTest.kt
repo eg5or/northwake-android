@@ -21,6 +21,18 @@ class WidgetServersTest {
         "gone" to NodeAnnotation(pinned = true),
     ))
 
+    @Test fun missingSelectionCannotSwitchToAFavoriteWithTheSameName() {
+        val remaining = servers.filterNot { it.id == "d" }
+        for (missing in listOf("d", null)) {
+            val widget = WidgetServers(remaining, settings, missing)
+            assertNull(widget.selected)
+            assertNull(widget.name)
+            assertFalse(widget.canSwitch)
+            assertNull(widget.neighbor(true))
+            assertNull(widget.neighbor(false))
+        }
+    }
+
     @Test fun wrapsAndSkipsMissingOrHiddenServers() {
         val first = WidgetServers(servers, settings, "a")
         assertEquals("Paris", first.name)
