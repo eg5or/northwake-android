@@ -349,39 +349,30 @@ class AndroidVpnController(
     }
 
     override suspend fun reconnect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
-        runCatching {
+        try {
+            // A reload cannot create a fresh VPN after a stop or a permission change.
+            val revision = VeilVpnService.revision
+            val state = VeilVpnService.status.value
+            check(state.isConnected || state.isPaused) { "VPN is no longer active" }
             val config = tunnelConfig.build(server, options)
-
-            if (_status.value.let { it.isConnected || it.isPaused }) {
-                val settings = settingsStore.load()
-                VeilVpnService.reload(
-                    context = activity.applicationContext,
-                    configJson = config,
-                    serverId = server.id,
-                    serverName = server.name,
-                    subscriptionUrls = options.subscriptionUrlsFor(server),
-                    options = options,
-                    splitMode = settings.splitMode,
-                    splitPackages = settings.splitPackages,
-                    bootstrapHostsJson = "{}",
-                )
-            } else {
-                if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
-                val settings = settingsStore.load()
-                VeilVpnService.start(
-                    context = activity.applicationContext,
-                    configJson = config,
-                    serverId = server.id,
-                    serverName = server.name,
-                    subscriptionUrls = options.subscriptionUrlsFor(server),
-                    options = options,
-                    geoDirectory = geoDirectory,
-                    splitMode = settings.splitMode,
-                    splitPackages = settings.splitPackages,
-                    liveNotification = settings.liveNotification,
-                    bootstrapHostsJson = "{}",
-                )
-            }
+            val settings = settingsStore.load()
+            VeilVpnService.reload(
+                context = activity.applicationContext,
+                configJson = config,
+                serverId = server.id,
+                serverName = server.name,
+                subscriptionUrls = options.subscriptionUrlsFor(server),
+                options = options,
+                splitMode = settings.splitMode,
+                splitPackages = settings.splitPackages,
+                bootstrapHostsJson = "{}",
+                expectedRevision = revision,
+            )
+            Result.success(Unit)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
         }
 
     override fun clearError() {

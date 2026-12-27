@@ -353,6 +353,7 @@ fun App(container: AppContainer) {
                                 status = status,
                                 server = state.selected?.let { it.copy(name = state.displayName(it)) },
                                 onToggle = { state.toggleTunnel(status) },
+                                switching = state.switchingServer,
                                 active = foreground, checkingServer = state.checkingServer,
                             )
                             servers -> if (state.servers.isEmpty()) {

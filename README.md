@@ -10,7 +10,15 @@
   <a href="https://github.com/eg5or/northwake-android/actions/workflows/ci.yml">Builds</a>
 </p>
 
-**0.1.2 preview** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
+**0.1.3 preview** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
+
+## Switching servers
+
+With VPN active, choose a new server in the app or switch favorites from the widget. The app keeps the previous selection until the VPN service applies the change. To stop the VPN while the new profile is being prepared, use the close button on the connection card. If the VPN is paused, a server change updates the profile for your next resume and leaves the engine stopped.
+
+If a live change fails, the service tries a fresh start with the new profile. If that fails too, it makes one attempt to restore the previous configuration. A pending recovery for the old server cannot take over a newer switch. A restart can interrupt traffic. A local success only means the service applied the configuration. Verify the actual route to a test destination you control. Do not rely on a kill switch.
+
+**For developers.** [Switch tests](composeApp/src/desktopTest/kotlin/dev/local/veil/ui/ServerSwitchTest.kt) cover selection, group changes and cancellation. [Transaction tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/TunnelTransactionsTest.kt) cover failure, rollback and a blocking native call. [Request tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/ReloadTicketsTest.kt) check expiry, duplicate delivery and out-of-order replies. For a live profile change the Android service intent carries a single opaque ID. The profile remains in process memory until the service collects it. A cold start uses a separate path that still passes profile data to the local service in the intent.
 
 ## What changes in Northwake
 

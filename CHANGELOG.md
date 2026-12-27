@@ -1,5 +1,12 @@
 # Northwake for Android and TV
 
+## 0.1.3 preview · 2026-12-27
+
+- Wait for local VPN service acknowledgement before committing an active server, a manual group member or a widget favorite. Show a cancellable switch on the connection card. Keep paused VPNs paused.
+- Move the active profile change off the UI thread. Use a single request ID in the reload intent and reject expired, cancelled or superseded requests. The initial start path is unchanged.
+- Serialize native tunnel operations and stop late retries from replacing a newer profile. Attempt one rollback after a failed replacement, preserving the old route options, subscription references and session time.
+- Detect an engine exit during startup and continue the retry sequence if a recovery worker exits early. Keep raw engine exit details out of the system notification.
+
 ## 0.1.2 preview · 2026-12-27
 
 - Review new HTTPS destinations for subscription updates. Keep grants per source, pause automatic requests for manual review and support revocation on phones and TVs.

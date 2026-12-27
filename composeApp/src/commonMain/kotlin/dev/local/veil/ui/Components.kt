@@ -117,7 +117,8 @@ private fun rememberConnectedSeconds(
     return seconds
 }
 
-private fun phaseLabel(status: VpnStatus, checking: Boolean): String = when {
+private fun phaseLabel(status: VpnStatus, checking: Boolean, switching: Boolean): String = when {
+    switching -> tr("Меняем сервер…", "Switching server…")
     checking -> tr("Проверяем…", "Checking…")
     status.reconnecting -> tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
     status.isConnected -> tr("Защищено", "Protected")
@@ -127,7 +128,8 @@ private fun phaseLabel(status: VpnStatus, checking: Boolean): String = when {
     else -> tr("Не защищено", "Unprotected")
 }
 
-private fun toggleLabel(status: VpnStatus) = when {
+private fun toggleLabel(status: VpnStatus, switching: Boolean) = when {
+    switching -> tr("Остановить VPN", "Stop VPN")
     status.reconnecting -> tr("Отменить", "Cancel")
     status.isPaused -> tr("Возобновить", "Resume")
     status.isConnected -> tr("Отключить", "Disconnect")
@@ -146,15 +148,16 @@ fun StatusCard(
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
     active: Boolean = true,
+    switching: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val working = checkingServer != null || status.isBusy
+    val working = switching || checkingServer != null || status.isBusy
     val connected = status.isConnected && !working
     val error = status.phase == VpnPhase.ERROR
     val current = checkingServer ?: server
     val reduced = LocalReduceMotion.current || LocalTvMode.current
-    val label = phaseLabel(status, checkingServer != null)
-    val action = toggleLabel(status)
+    val label = phaseLabel(status, checkingServer != null, switching)
+    val action = toggleLabel(status, switching)
     val title = current?.name ?: status.serverName.ifBlank { tr("Сервер не выбран", "No server selected") }
     val shape by androidx.compose.animation.core.animateDpAsState(
         if (connected) 8.dp else 36.dp,
@@ -264,7 +267,7 @@ fun StatusCard(
                         }
                     }
                 }
-                ConnectionSwitch(connected, working, status.isPaused, small, action, onToggle, cancellable = status.reconnecting)
+                ConnectionSwitch(connected, working, status.isPaused, small, action, onToggle, cancellable = switching || status.reconnecting)
             }
         }
         AnimatedVisibility(
@@ -359,7 +362,8 @@ private fun ConnectionSwitch(
             modifier = Modifier.size(innerSize).tvFocusRing(buttonShape),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (busy) ExpressiveLoader(diameter = 42.dp, color = coreFg)
+                if (busy && cancellable) AppIcon(AppIcons.Close, contentDescription = action, modifier = Modifier.size(32.dp))
+                else if (busy) ExpressiveLoader(diameter = 42.dp, color = coreFg)
                 else AppIcon(if (paused) AppIcons.Play else AppIcons.Power,
                     contentDescription = action, modifier = Modifier.size(if (small) 36.dp else 44.dp))
             }
@@ -399,9 +403,10 @@ fun CompactStatusBar(
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
     active: Boolean = true,
+    switching: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val busy = checkingServer != null || status.phase == VpnPhase.CONNECTING
+    val busy = switching || checkingServer != null || status.phase == VpnPhase.CONNECTING
     val connected = status.isConnected && !busy
     val reduced = LocalReduceMotion.current || LocalTvMode.current
     val source = remember { MutableInteractionSource() }
@@ -477,17 +482,17 @@ fun CompactStatusBar(
             Surface(
                 onClick = onToggle,
                 interactionSource = source,
-                enabled = !busy || status.reconnecting,
+                enabled = !busy || switching || status.reconnecting,
                 shape = RoundedCornerShape(innerCorner),
                 color = innerColor,
                 contentColor = innerContent,
                 modifier = Modifier.size(35.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    if (busy) ExpressiveLoader(diameter = 18.dp, color = innerContent)
+                    if (busy && !switching && !status.reconnecting) ExpressiveLoader(diameter = 18.dp, color = innerContent)
                     else AppIcon(
-                        if (status.isPaused) AppIcons.Play else AppIcons.Power,
-                        contentDescription = toggleLabel(status),
+                        if (busy) AppIcons.Close else if (status.isPaused) AppIcons.Play else AppIcons.Power,
+                        contentDescription = toggleLabel(status, switching),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -520,8 +525,8 @@ fun CompactStatusBar(
                         ),
                 )
                 Text(
-                    phaseLabel(status, checkingServer != null) +
-                        if (status.isConnected && !LocalTvMode.current) " · " + formatDuration(seconds) else "",
+                    phaseLabel(status, checkingServer != null, switching) +
+                        if (connected && !LocalTvMode.current) " · " + formatDuration(seconds) else "",
                     color = if (connected) scheme.primary else scheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Medium,

@@ -120,7 +120,15 @@ class VeilState(
             }
             withContext(Dispatchers.Main) {
                 container.store.selectionChanges.collect { id ->
-                    if (id != selectedId) selectedId = resolveSavedServer(id, servers, settings.groups)?.id
+                    // SharedPreferences callbacks can be buffered behind a newer selection.
+                    if (id != selectedId && id == container.store.loadSelectedId()) {
+                        val resolved = resolveSavedServer(id, servers, settings.groups)?.id
+                        if (resolved != selectedId) {
+                            // A widget may have committed a different profile.
+                            if (pendingSwitch != null) cancelSwitch()
+                            selectedId = resolved
+                        }
+                    }
                 }
             }
         }
@@ -133,7 +141,11 @@ class VeilState(
     private val subscriptionRefreshJobs = mutableStateMapOf<String, Job>()
     val busy: Boolean get() = operationBusy || subscriptionRefreshJobs.isNotEmpty()
     private var connectJob: Job? = null
-    private var switchJob: kotlinx.coroutines.Job? = null
+    private var switchJob: Job? = null
+    private var pendingSwitch by mutableStateOf<PendingSwitch?>(null)
+    internal val switchingServer: Boolean get() = pendingSwitch != null
+    private var applyingRoutes = false
+    private var manualTunnelAction = false
 
     var checking by mutableStateOf(false)
         private set
@@ -172,12 +184,22 @@ class VeilState(
                 kotlinx.coroutines.withTimeoutOrNull(30_000) {
                     while (container.vpn.status.value.isBusy) kotlinx.coroutines.delay(100)
                 }
+                if (switchJob?.isActive == true) {
+                    routingApplyPending = true
+                    continue
+                }
                 if (!container.vpn.status.value.isConnected) return@launch
                 val server = selected ?: return@launch
                 routingError = null
-                container.vpn.reconnect(server, tunnelOptions()).onFailure {
-                    routingError = it.message ?: tr("Не удалось применить правила", "Could not apply rules")
-                    showBulletin(routingError!!, BulletinKind.ERROR)
+                applyingRoutes = true
+                try {
+                    container.vpn.reconnect(server, tunnelOptions()).onFailure {
+                        ensureActive()
+                        routingError = it.message ?: tr("Не удалось применить правила", "Could not apply rules")
+                        showBulletin(routingError!!, BulletinKind.ERROR)
+                    }
+                } finally {
+                    applyingRoutes = false
                 }
             }
         }
@@ -214,11 +236,15 @@ class VeilState(
     val orderedSubscriptions: List<Subscription>
         get() = subscriptions.filter { it.pinned } + subscriptions.filterNot { it.pinned }
 
-    private fun tunnelOptions(logFile: String? = null): TunnelOptions =
-        settings.toTunnelOptions(
+    private fun tunnelOptions(
+        logFile: String? = null,
+        profile: AppSettings = settings,
+        group: ServerGroup? = activeGroup,
+    ): TunnelOptions =
+        profile.toTunnelOptions(
             logFile = logFile,
             servers = servers,
-            group = activeGroup,
+            group = group,
             communityRules = community.communityRules(),
             geoAvailable = geoAvailable,
         )
@@ -247,38 +273,118 @@ class VeilState(
     val coreVersion: String? get() = container.vpn.coreVersion
 
     fun autoConnectOnLaunch(status: VpnStatus) {
-        if (!settings.autoConnect) return
+        if (!settings.autoConnect || manualTunnelAction || switchingBusy()) return
         if (selected == null) return
+        val live = container.vpn.status.value
+        if (live.isConnected || live.isPaused || live.isBusy) return
         if (status.phase != VpnPhase.DISCONNECTED && status.phase != VpnPhase.ERROR) return
         connect()
     }
 
     fun select(id: String, status: VpnStatus? = null) {
-        val previous = selectedId
-        if (id == previous || status?.isBusy == true || switchJob?.isActive == true) return
-        val switching = status?.let { it.isConnected || it.isPaused } == true
+        val live = container.vpn.status.value
+        if (id == selectedId || status?.isBusy == true || live.isBusy || switchingBusy()) return
         val server = resolveSavedServer(id, servers, settings.groups) ?: return reportMissingSelection()
-        val target = if (switching) {
-            if (!server.isUsable) {
-                showBulletin(tr("Протокол ${server.proto.wire} недоступен", "Protocol ${server.proto.wire} is unavailable"), BulletinKind.ERROR)
-                return
-            }
-            server
-        } else null
+        if (live.isConnected || live.isPaused) {
+            switchTo(server)
+        } else if (status?.isConnected != true && status?.isPaused != true) {
+            updateSelection(id)
+        }
+    }
 
-        updateSelection(id)
-        if (target == null) return
-        switchJob = scope.launch {
-            val options = tunnelOptions()
-            container.vpn.reconnect(target, options).onFailure {
+    private fun switchingBusy() = switchJob?.isActive == true || applyingRoutes || connectJob?.isActive == true
+
+    private class PendingSwitch(val previous: String?, val id: String, val proposedGroup: ServerGroup?)
+
+    // The running profile and the candidate must both remain resolvable until
+    // the service commits or restores the previous transport.
+    private fun blocksSwitch(
+        nodes: List<ProxyConfig> = servers,
+        groups: List<ServerGroup> = settings.groups,
+    ): Boolean {
+        val pending = pendingSwitch ?: return false
+        val changed = listOfNotNull(pending.previous, pending.id).any { id ->
+            val old = settings.groups.firstOrNull { it.id == id }
+            val new = groups.firstOrNull { it.id == id }
+            old != new || old?.members(servers) != new?.members(nodes) ||
+                resolveSavedServer(id, servers, settings.groups) != resolveSavedServer(id, nodes, groups)
+        } || pending.proposedGroup?.members(servers) != pending.proposedGroup?.members(nodes)
+        if (changed) showBulletin(waitForSwitch(), BulletinKind.INFO)
+        return changed
+    }
+
+    private fun waitForSwitch() = tr(
+        "Дождитесь переключения сервера и повторите действие.",
+        "Wait for the server switch to finish and try again.",
+    )
+
+    private fun cancelSwitch() {
+        pendingSwitch = null
+        switchJob?.cancel()
+        routingApplyPending = false
+        routingApplyJob?.cancel()
+    }
+
+    private fun switchTo(target: ProxyConfig, proposedGroup: ServerGroup? = null) {
+        if (!target.isUsable) {
+            showBulletin(tr("Протокол недоступен", "Protocol is unavailable"), BulletinKind.ERROR)
+            return
+        }
+        val pending = PendingSwitch(selectedId, target.id, proposedGroup)
+        val before = container.store.loadSelectedId()
+        val profile = if (proposedGroup == null) settings else settings.copy(
+            groups = settings.groups.map { if (it.id == proposedGroup.id) proposedGroup else it },
+        )
+        val options = tunnelOptions(profile = profile, group = profile.groups.firstOrNull { it.id == target.id })
+        // An earlier debounced settings apply is already represented by these options.
+        routingApplyPending = false
+        routingApplyJob?.cancel()
+        manualTunnelAction = true
+        pendingSwitch = pending
+        bulletin = null
+        switchJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
                 ensureActive()
-                val back = resolveSavedServer(previous, servers, settings.groups)
-                if (back != null && back.id != target.id) {
-                    updateSelection(back.id)
-                    container.vpn.reconnect(back, tunnelOptions())
-                    showBulletin(tr("«${target.name}» не поднялся — вернули «${back.name}»", "“${target.name}” did not come up — reverted to “${back.name}”"), BulletinKind.ERROR)
-                } else {
-                    showBulletin(it.message ?: tr("Не удалось переключить сервер", "Could not switch server"), BulletinKind.ERROR)
+                val result: Result<Unit> = try {
+                    container.vpn.reconnect(target, options)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (failure: Exception) {
+                    Result.failure(failure)
+                }
+                ensureActive()
+                if (pendingSwitch !== pending || selectedId != pending.previous ||
+                    container.store.loadSelectedId() != before
+                ) return@launch
+                if (result.isFailure) {
+                    if (result.exceptionOrNull() !is CancellationException) {
+                        showBulletin(tr("Не удалось переключить сервер", "Could not switch server"), BulletinKind.ERROR)
+                    }
+                    return@launch
+                }
+                val phase = container.vpn.status.value.phase
+                if (phase == VpnPhase.DISCONNECTED || phase == VpnPhase.ERROR) return@launch
+                if (resolveSavedServer(target.id, servers, profile.groups) != target) {
+                    reportMissingSelection()
+                    return@launch
+                }
+                pendingSwitch = null
+                if (proposedGroup != null) {
+                    // Merge into the latest settings. This group is already in
+                    // the confirmed profile, so do not request another reload.
+                    settings = settings.copy(groups = settings.groups.map {
+                        if (it.id == proposedGroup.id) proposedGroup else it
+                    })
+                    container.settings.save(settings)
+                }
+                updateSelection(target.id)
+            } finally {
+                if (pendingSwitch === pending) {
+                    pendingSwitch = null
+                    // The service owns rollback. A deferred settings refresh
+                    // must not issue its own reconnect to the old selection.
+                    routingApplyPending = false
+                    routingApplyJob?.cancel()
                 }
             }
         }
@@ -362,6 +468,7 @@ class VeilState(
     }
 
     fun saveSettings(next: AppSettings) {
+        if (settings.groups != next.groups && blocksSwitch(groups = next.groups)) return
         dev.local.veil.core.AppLog.event("Settings saved")
         val routingChanged = settings.routingFingerprint != next.routingFingerprint
         val languageChanged = settings.language != next.language
@@ -400,6 +507,16 @@ class VeilState(
     fun upsertGroup(group: ServerGroup) {
         val next = settings.groups.toMutableList()
         val index = next.indexOfFirst { it.id == group.id }
+        if (index >= 0 && next[index] == group) return
+        if (index >= 0 && selectedId == group.id) {
+            val status = container.vpn.status.value
+            if (status.isBusy || switchingBusy()) return
+            if (status.isConnected || status.isPaused) {
+                val target = group.representative(servers) ?: return reportMissingSelection()
+                switchTo(target, group)
+                return
+            }
+        }
         if (index >= 0) next[index] = group else next += group
         saveGroups(next)
     }
@@ -407,10 +524,8 @@ class VeilState(
     fun selectGroupMember(groupId: String, serverId: String) {
         val group = settings.groups.firstOrNull { it.id == groupId } ?: return
         if (group.kind != GroupKind.SELECTOR) return
+        if (group.members(servers).none { it.id == serverId }) return reportMissingSelection()
         upsertGroup(group.copy(selectedId = serverId))
-        if (selectedId == groupId) {
-            connect()
-        }
     }
 
     fun removeGroup(id: String) {
@@ -531,16 +646,18 @@ class VeilState(
         val before = splitSnapshot ?: return
         splitSnapshot = null
         if (before == (settings.splitMode to settings.splitPackages)) return
-        if (!container.vpn.status.value.isConnected) return
-        val server = selected ?: return
+        if (!container.vpn.status.value.isConnected && pendingSwitch == null && !applyingRoutes) return
         if (settings.splitMode == SplitMode.INCLUDE && settings.splitPackages.isEmpty()) {
             showBulletin(tr("Режим «Только»: выберите хотя бы одно приложение", "“Only” mode: select at least one app"), BulletinKind.ERROR)
             return
         }
-        if (switchJob?.isActive == true) return
+        if (pendingSwitch != null || applyingRoutes) return applyRouting()
+        if (switchingBusy()) return
+        val server = selected ?: return
         showBulletin(tr("Применяем раздельный туннель…", "Applying split tunneling…"), BulletinKind.INFO)
         switchJob = scope.launch {
             container.vpn.reconnect(server, tunnelOptions()).onFailure {
+                ensureActive()
                 showBulletin(it.message ?: tr("Не удалось применить раздельный туннель", "Could not apply split tunneling"), BulletinKind.ERROR)
             }
         }
@@ -718,6 +835,7 @@ class VeilState(
 
     fun duplicateToManual(server: ProxyConfig) {
         val copy = server.copy(id = newId(), source = null, name = server.name + tr(" (копия)", " (copy)"))
+        if (blocksSwitch(nodes = servers + copy)) return
         servers = servers + copy
         saveServersAsync(servers)
         showBulletin(tr("Копия добавлена во «Вручную»", "Copy added to Manual"), BulletinKind.SUCCESS)
@@ -743,7 +861,9 @@ class VeilState(
     }
 
     fun replaceServer(node: ProxyConfig) {
-        servers = servers.map { if (it.id == node.id) node else it }
+        val next = servers.map { if (it.id == node.id) node else it }
+        if (blocksSwitch(nodes = next)) return
+        servers = next
         saveServersAsync(servers)
     }
 
@@ -872,18 +992,19 @@ class VeilState(
         val disconnect = url in status.profileSubscriptionUrls ||
             (selectedProfileUsesSubscription && (pendingConnection || status.isBusy))
 
+        val next = servers.filterNot { it.source == url }
+        val groups = settings.groups.filterNot { it.source == url }
+        if (blocksSwitch(next, groups)) return
         invalidateSource(url)
-        saveSettings(settings.copy(groups = settings.groups.filterNot { it.source == url }))
-        servers = servers.filterNot { it.source == url }
+        saveSettings(settings.copy(groups = groups))
+        servers = next
         subscriptions = subscriptions.filterNot { it.url == url }
         saveServersAsync(servers)
         container.store.saveSubscriptions(subscriptions)
         updateSelection(selected?.id)
         if (disconnect) {
             connectJob?.cancel()
-            switchJob?.cancel()
-            routingApplyPending = false
-            routingApplyJob?.cancel()
+            cancelSwitch()
             scope.launch { container.vpn.disconnect() }
         }
     }
@@ -907,13 +1028,13 @@ class VeilState(
         val previousIds = servers.mapTo(HashSet()) { it.id }
         val added = next.count { it.id !in previousIds }
 
+        val groups = if (body.format == SubscriptionPayload.Format.MIHOMO || (replaceSource && source != null)) {
+            dev.local.veil.core.mergeImportedGroups(settings.groups, body.groups, source, body.nodes, next)
+        } else settings.groups
+        if (blocksSwitch(next, groups)) return waitForSwitch()
         servers = next
         saveServersAsync(next)
-        if (body.format == SubscriptionPayload.Format.MIHOMO || (replaceSource && source != null)) {
-            saveSettings(settings.copy(groups = dev.local.veil.core.mergeImportedGroups(
-                settings.groups, body.groups, source, body.nodes, next,
-            )))
-        }
+        if (groups != settings.groups) saveSettings(settings.copy(groups = groups))
 
         if (source != null) {
             val existing = subscriptions.firstOrNull { it.url == source }
@@ -967,11 +1088,13 @@ class VeilState(
     }
 
     fun toggleTunnel(status: VpnStatus) {
-        when (status.phase) {
-            VpnPhase.CONNECTED -> scope.launch { container.vpn.disconnect() }
-            VpnPhase.PAUSED -> connect()
-            VpnPhase.CONNECTING -> if (status.reconnecting) scope.launch { container.vpn.disconnect() }
-            VpnPhase.DISCONNECTED, VpnPhase.ERROR -> connect()
+        manualTunnelAction = true
+        if (pendingSwitch != null || status.isConnected || (status.isBusy && status.reconnecting)) {
+            cancelSwitch()
+            connectJob?.cancel()
+            scope.launch { container.vpn.disconnect() }
+        } else if (!status.isBusy) {
+            connect()
         }
     }
 
@@ -1071,7 +1194,7 @@ class VeilState(
     fun removeServers(ids: Set<String>) {
         if (ids.isEmpty()) return
         val next = servers.filterNot { it.id in ids }
-        if (next.size == servers.size) return
+        if (next.size == servers.size || blocksSwitch(nodes = next)) return
         servers = next
         saveServersAsync(next)
         updateSelection(selected?.id)
