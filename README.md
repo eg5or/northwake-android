@@ -20,6 +20,8 @@ If a live change fails, the service tries a fresh start with the new profile. If
 
 **For developers.** [Switch tests](composeApp/src/desktopTest/kotlin/dev/local/veil/ui/ServerSwitchTest.kt) cover selection, group changes and cancellation. [Transaction tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/TunnelTransactionsTest.kt) cover failure, rollback and a blocking native call. [Request tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/ReloadTicketsTest.kt) check expiry, duplicate delivery and out-of-order replies. For a live profile change the Android service intent carries a single opaque ID. The profile remains in process memory until the service collects it. A cold start uses a separate path that still passes profile data to the local service in the intent.
 
+[Reproduce 22 simulated service transitions](Scripts/service-tests/) with JDK 21. The tests use the production Android VPN service with simulated system and native calls.
+
 ## What changes in Northwake
 
 - **Keep your choice on refresh.** The first import into an empty list selects the first supported server. Later connections use the saved ID. If that server disappears, choose a new one in the app before reconnecting. Auto-connect and the widget wait for your choice even if a different server has the same name. An existing connection can still be disconnected.
