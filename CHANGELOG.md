@@ -1,5 +1,13 @@
 # Northwake for Android and TV
 
+## 0.1.4 preview · 2026-12-27
+
+- Use an expiring one-time ID for the first connection as well as a live reload. Keep configuration data and URLs in the app process during dispatch. A missing request requires a new connection attempt.
+- Snapshot tunnel options and ignore expired, repeated and superseded starts. Recheck the session after permission prompts. A late dialog result cannot authorize a different pending request.
+- Protect selected nodes and groups from changes during a connection attempt. Removing a source used by a pending connection cancels the attempt.
+- Verify the saved selection during widget and tile startup. Keep raw configuration errors out of service status and notifications.
+- Expand the standalone service tests to cover large profiles, foreground service errors, clock changes, stale starts, permission changes and widget launches.
+
 ## 0.1.3 preview · 2026-12-27
 
 - Wait for local VPN service acknowledgement before committing an active server, a manual group member or a widget favorite. Show a cancellable switch on the connection card. Keep paused VPNs paused.

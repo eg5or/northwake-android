@@ -6,6 +6,7 @@ import android.os.ParcelFileDescriptor
 import dev.local.veil.core.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -20,9 +21,15 @@ internal object Fakes {
     val seq = AtomicInteger(50)
     val failStarts = ConcurrentHashMap.newKeySet<String>()
     val failHot = ConcurrentHashMap.newKeySet<String>()
+    val allowedPackages = CopyOnWriteArrayList<String>()
+    var liveNotification = false
+    @Volatile var interceptStart: ((Intent, Boolean) -> Unit)? = null
     var stopCalls = 0
     var foreground = false
     var selected = "A"
+    var clockAdvance = 0L
+    var forbidForeground = false
+    @Volatile var onSavedRead: (() -> Unit)? = null
     var held: Intent? = null
     var lastReload: Intent? = null
     var retainReload = false
@@ -46,6 +53,19 @@ internal object Fakes {
         if (VeilCore.isRunning) errors += "closed under running handle"
         events += "close"
     }
+    // Validate outbound Intents only. Tests can deliver a malformed Intent
+    // directly to the real service without filtering it in the Android stub.
+    fun send(intent: Intent, foreground: Boolean) {
+        if (intent.action == VeilVpnService.ACTION_START) {
+            val id = intent.getStringExtra("start_id")
+            check(intent.snapshot().keys == setOf("start_id") && id != null &&
+                runCatching { UUID.fromString(id).toString().equals(id, ignoreCase = true) }.getOrDefault(false)
+            ) { "Unexpected ACTION_START extras or invalid UUID" }
+            interceptStart?.let { it(intent, foreground); return }
+        }
+        dispatch(intent)
+    }
+
     fun dispatch(intent: Intent) {
         if (intent.action == VeilVpnService.ACTION_RELOAD) {
             val contents = intent.snapshot()
@@ -69,7 +89,11 @@ internal object Fakes {
         check(!VeilCore.isRunning && fds.isEmpty() && errors.isEmpty()) { "$errors $events" }
         foreground = false; stopCalls = 0; selected = "A"
         notifications.clear(); events.clear(); failStarts.clear(); failHot.clear()
+        allowedPackages.clear(); liveNotification = false; interceptStart = null
         held = null; lastReload = null; retainReload = false; onStart = null; postStart = null; refuseMTU = null
+        clockAdvance = 0L
+        forbidForeground = false
+        onSavedRead = null
         service = VeilVpnService()
         VeilVpnService.reset(service)
     }
@@ -78,6 +102,7 @@ internal object VeilCore {
     const val version = "fake"
     @Volatile var active: String? = null
     @Volatile var launchOptions: CoreLaunchOptions? = null
+    @Volatile var launchConfig: String? = null
     val isRunning: Boolean get() = active != null
     @Volatile var tid = 0
     @Synchronized fun isCurrentThread(t: Int) = tid == t && isRunning
@@ -90,6 +115,7 @@ internal object VeilCore {
         if (!launch.proxyOnly && tunFd !in Fakes.fds.keys) Fakes.errors += "invalid descriptor"
         active = id
         tid++
+        launchConfig = config
         launchOptions = launch
         Fakes.events += "start:$id"
         Fakes.onStart?.invoke(id)
@@ -110,6 +136,7 @@ internal object VeilCore {
         Fakes.events += "stop:$active"
         active = null
         launchOptions = null
+        launchConfig = null
     }
 }
 object AndroidTunnelConfig {
@@ -118,6 +145,7 @@ object AndroidTunnelConfig {
 object VpnNotifications {
     const val ID = 1
     fun build(context: Context, status: VpnStatus, liveUpdates: Boolean): Any {
+        Fakes.liveNotification = liveUpdates
         Fakes.notifications += status
         return status
     }
@@ -142,5 +170,6 @@ internal fun options(mtu: Int = 1430): TunnelOptions {
 }
 suspend fun loadSavedVpnProfile(context: Context, favoriteId: String? = null): SavedVpnProfile {
     val id = favoriteId ?: Fakes.selected
+    Fakes.onSavedRead?.invoke()
     return SavedVpnProfile(ProxyConfig(id), options(), config = payload(id))
 }

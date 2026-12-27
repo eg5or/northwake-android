@@ -10,7 +10,13 @@
   <a href="https://github.com/eg5or/northwake-android/actions/workflows/ci.yml">Builds</a>
 </p>
 
-**0.1.3 preview** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
+**[0.1.4 preview](https://github.com/eg5or/northwake-android/releases/tag/v0.1.4)** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
+
+## Starting the VPN
+
+Choose a server and grant the system VPN permission when prompted. On Android and TV the app hands a connection request to the VPN service in the same process. The start and reload intents carry only a one-time ID. The configuration, subscription URLs, app filters and chained exit stay out of these messages. This also avoids sending large configurations through Android’s intent buffer. Your imported profiles are still stored locally.
+
+The service has 15 seconds to collect a start request. If the process ends or the request expires first, open the app and connect again. A new request replaces an earlier one that is still waiting for delivery. Stopping cancels the queued start. The widget and Quick Settings tile read your saved selection separately.
 
 ## Switching servers
 
@@ -18,9 +24,9 @@ With VPN active, choose a new server in the app or switch favorites from the wid
 
 If a live change fails, the service tries a fresh start with the new profile. If that fails too, it makes one attempt to restore the previous configuration. A pending recovery for the old server cannot take over a newer switch. A restart can interrupt traffic. A local success only means the service applied the configuration. Verify the actual route to a test destination you control. Do not rely on a kill switch.
 
-**For developers.** [Switch tests](composeApp/src/desktopTest/kotlin/dev/local/veil/ui/ServerSwitchTest.kt) cover selection, group changes and cancellation. [Transaction tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/TunnelTransactionsTest.kt) cover failure, rollback and a blocking native call. [Request tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/ReloadTicketsTest.kt) check expiry, duplicate delivery and out-of-order replies. For a live profile change the Android service intent carries a single opaque ID. The profile remains in process memory until the service collects it. A cold start uses a separate path that still passes profile data to the local service in the intent.
+**For developers.** [Switch tests](composeApp/src/desktopTest/kotlin/dev/local/veil/ui/ServerSwitchTest.kt) cover selection, group changes and cancellation. [Transaction tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/TunnelTransactionsTest.kt) cover failure, rollback and a blocking native call. [Request tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/ReloadTicketsTest.kt) check expiry, duplicate delivery and out-of-order replies. [Start tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/StartTicketsTest.kt) cover a lost process, elapsed time during sleep and delivery races. [Permission tests](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/VpnPermissionRequestTest.kt) exercise a cancelled attempt and a late system response.
 
-[Reproduce 22 simulated service transitions](Scripts/service-tests/) with JDK 21. The tests use the production Android VPN service with simulated system and native calls.
+[Reproduce 38 simulated service transitions](Scripts/service-tests/) with JDK 21. The tests use the production Android VPN service with simulated system and native calls.
 
 ## What changes in Northwake
 

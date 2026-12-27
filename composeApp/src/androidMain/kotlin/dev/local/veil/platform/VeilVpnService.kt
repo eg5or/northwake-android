@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import dev.local.veil.R
 import dev.local.veil.ui.tr
 import dev.local.veil.controls.VeilVpnWidget
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +33,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class VeilVpnService : VpnService() {
 
     companion object {
+        private const val EXTRA_START_ID = "start_id"
+        private val starts = StartTickets<StartRequest>(SystemClock::elapsedRealtime)
         private const val EXTRA_RELOAD_ID = "reload_id"
         private val tickets = ReloadTickets<ReloadRequest>()
         private val operations = TunnelTransactions()
@@ -45,29 +49,7 @@ class VeilVpnService : VpnService() {
         const val ACTION_PAUSE = "io.github.eg5or.northwake.android.PAUSE"
         const val ACTION_UPDATE_NOTIFICATION = "io.github.eg5or.northwake.android.UPDATE_NOTIFICATION"
         const val ACTION_DISMISS_NOTIFICATION = "io.github.eg5or.northwake.android.DISMISS_NOTIFICATION"
-        const val EXTRA_CONFIG = "config"
-        const val EXTRA_MTU = "mtu"
-        const val EXTRA_IPV6 = "ipv6"
-        const val EXTRA_DNS = "dns"
-        const val EXTRA_GEO = "geo"
-        const val EXTRA_SERVER = "server"
-        private const val EXTRA_SUBSCRIPTION_URLS = "subscription_urls"
-        const val EXTRA_SPLIT_MODE = "split_mode"
-        const val EXTRA_SPLIT_PACKAGES = "split_packages"
-        const val EXTRA_LIVE_NOTIFICATION = "live_notification"
-        const val EXTRA_FAKE_DNS = "fake_dns"
-        const val EXTRA_TCP_STACK = "tcp_stack"
-        const val EXTRA_SERVER_DNS = "server_dns"
-        const val EXTRA_PROXY_ONLY = "proxy_only"
-        const val EXTRA_PROXY_PORT = "proxy_port"
-        const val EXTRA_RANDOM_LOCAL_PORT = "random_local_port"
-        const val EXTRA_AUTO_RECONNECT = "auto_reconnect"
-        const val EXTRA_KEEPALIVE = "keepalive"
-        const val EXTRA_BACKGROUND = "background"
-        const val EXTRA_PROXY_HOSTS = "proxy_hosts"
-        const val EXTRA_CHAIN_CONFIG = "chain_config"
-        const val EXTRA_CHAIN_PROFILE = "chain_profile"
-        const val EXTRA_BOOTSTRAP_HOSTS = "bootstrap_hosts"
+        private const val EXTRA_LIVE_NOTIFICATION = "live_notification"
 
         private val _status = MutableStateFlow(VpnStatus())
         val status: StateFlow<VpnStatus> = _status.asStateFlow()
@@ -102,33 +84,37 @@ class VeilVpnService : VpnService() {
             }
         }
 
-        private fun Intent.putCoreExtras(
+        private fun tunnelParams(
             options: TunnelOptions,
             serverId: String,
+            splitMode: SplitMode,
+            splitPackages: Set<String>,
             bootstrapHostsJson: String,
-        ) {
-            putExtra(EXTRA_MTU, options.mtu)
-            putExtra(EXTRA_IPV6, options.ipv6)
-            putExtra(EXTRA_DNS, options.dnsServers.toTypedArray())
-            putExtra(EXTRA_FAKE_DNS, options.fakeDns)
-            putExtra(EXTRA_TCP_STACK, options.tcpStack.wire)
-            putExtra(EXTRA_SERVER_DNS, options.serverDns)
-            putExtra(EXTRA_PROXY_ONLY, options.proxyOnly)
-            putExtra(EXTRA_PROXY_PORT, options.proxyPort)
-            putExtra(EXTRA_RANDOM_LOCAL_PORT, options.randomLocalPort)
-            putExtra(EXTRA_AUTO_RECONNECT, options.autoReconnect)
-            putExtra(EXTRA_KEEPALIVE, options.keepalive)
-            putExtra(EXTRA_BACKGROUND, options.balancerBackgroundProbes)
-            putExtra(EXTRA_PROXY_HOSTS, options.proxyHosts.toTypedArray())
-            putExtra(EXTRA_BOOTSTRAP_HOSTS, bootstrapHostsJson)
+        ): TunnelParams {
             val chain = options.chainServer?.takeIf { it.id != serverId }
-            if (chain != null) {
-                runCatching { chain.coreInput() }.getOrNull()?.let { input ->
-                    val cfgStr = if (input is JsonPrimitive) input.content else input.toString()
-                    putExtra(EXTRA_CHAIN_CONFIG, cfgStr)
-                    putExtra(EXTRA_CHAIN_PROFILE, chain.id)
-                }
+            val chainConfig = chain?.let { runCatching { it.coreInput() }.getOrNull() }?.let {
+                if (it is JsonPrimitive) it.content else it.toString()
             }
+            return TunnelParams(
+                mtu = options.mtu,
+                ipv6 = options.ipv6,
+                dns = options.dnsServers.toList(),
+                splitMode = splitMode,
+                splitPackages = splitPackages.toSet(),
+                fakeDns = options.fakeDns,
+                tcpStack = options.tcpStack.wire,
+                serverDns = options.serverDns,
+                proxyOnly = options.proxyOnly,
+                proxyPort = options.proxyPort,
+                randomLocalPort = options.randomLocalPort,
+                autoReconnect = options.autoReconnect,
+                keepalive = options.keepalive,
+                background = options.balancerBackgroundProbes,
+                proxyHosts = options.proxyHosts.toList(),
+                chainConfig = chainConfig,
+                chainProfile = chain?.id,
+                bootstrapHostsJson = bootstrapHostsJson,
+            )
         }
 
         fun start(
@@ -143,22 +129,22 @@ class VeilVpnService : VpnService() {
             splitPackages: Set<String> = emptySet(),
             liveNotification: Boolean = false,
             bootstrapHostsJson: String = "{}",
-        ) {
-            val intent = Intent(context, VeilVpnService::class.java).apply {
-                action = ACTION_START
-                putExtra(EXTRA_CONFIG, configJson)
-                putExtra(EXTRA_SERVER, serverName)
-                putExtra(EXTRA_SUBSCRIPTION_URLS, subscriptionUrls.toTypedArray())
-                putExtra(EXTRA_GEO, geoDirectory)
-                putExtra(EXTRA_SPLIT_MODE, splitMode.name)
-                putExtra(EXTRA_SPLIT_PACKAGES, splitPackages.toTypedArray())
-                putExtra(EXTRA_LIVE_NOTIFICATION, liveNotification)
-                putCoreExtras(options, serverId, bootstrapHostsJson)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            expectedRevision: Long = revision,
+        ): Deferred<Boolean> {
+            check(expectedRevision == revision) { "VPN session changed" }
+            require(configJson.isNotBlank() && serverId.isNotBlank()) { "Invalid VPN profile" }
+            val settings = tunnelParams(options, serverId, splitMode, splitPackages, bootstrapHostsJson)
+            val profile = Profile(configJson, serverName, settings, subscriptionUrls.toSet())
+            val request = StartRequest(expectedRevision, profile, geoDirectory, liveNotification)
+            return starts.submit(request) { id ->
+                val intent = Intent(context, VeilVpnService::class.java)
+                    .setAction(ACTION_START).putExtra(EXTRA_START_ID, id)
+                val component = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                checkNotNull(component) { "VPN service unavailable" }
             }
         }
 
@@ -189,6 +175,8 @@ class VeilVpnService : VpnService() {
         }
 
         fun stop(context: Context) {
+            // Invalidate queued delivery immediately, before Android dispatches STOP.
+            starts.cancel()
             context.startService(
                 Intent(context, VeilVpnService::class.java).apply { action = ACTION_STOP },
             )
@@ -468,7 +456,7 @@ class VeilVpnService : VpnService() {
         }
         if (intent?.action == ACTION_DISMISS_NOTIFICATION || intent?.action == ACTION_UPDATE_NOTIFICATION) {
             if (lastConfig.isBlank()) {
-                stopSelf(startId)
+                if (!status.value.isBusy) stopSelf(startId)
                 return START_NOT_STICKY
             }
             if (intent.action == ACTION_DISMISS_NOTIFICATION) {
@@ -478,7 +466,7 @@ class VeilVpnService : VpnService() {
                 notificationDismissed = false
                 notifyState()
             }
-            return START_STICKY
+            return START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_FAVORITE) {
@@ -492,11 +480,16 @@ class VeilVpnService : VpnService() {
         }
 
         if (intent?.action == ACTION_CONNECT_SELECTED) {
-            if (!status.value.isConnected && !status.value.isBusy) connectSavedProfile()
+            if (!status.value.isConnected && !status.value.isBusy) {
+                starts.cancel()
+                operations.advance()
+                connectSavedProfile()
+            }
             return START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_STOP) {
+            starts.cancel()
             teardown(resetStatus = true)
             stopSelf()
             return START_NOT_STICKY
@@ -504,6 +497,7 @@ class VeilVpnService : VpnService() {
 
         if (intent?.action == ACTION_PAUSE) {
             if (status.value.isPaused || status.value.isConnected) {
+                starts.cancel()
                 profileJob?.cancel()
                 cancelRecovery()
                 val token = operations.advance()
@@ -538,52 +532,45 @@ class VeilVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        cancelRecovery()
-        operations.advance()
-        profileJob?.cancel()
-        notificationDismissed = false
-        lastLiveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, false) ?: false
-        startForeground(
-            VpnNotifications.ID,
-            VpnNotifications.build(
-                this,
-                VpnStatus(VpnPhase.CONNECTING, serverName = intent?.getStringExtra(EXTRA_SERVER).orEmpty()),
-                liveUpdates = lastLiveNotification,
-            ),
-        )
+        // A null restart, an old app version's extras or a duplicate delivery
+        // must never replace a running, paused or in-progress session.
+        val request = if (intent?.action == ACTION_START) {
+            intent.getStringExtra(EXTRA_START_ID)?.let { id ->
+                starts.claim(id) { operations.current(it.revision) && !revoked }
+            }
+        } else null
+        if (request == null) {
+            if (params == null && !status.value.isBusy && lastConfig.isBlank()) {
+                // A stale cold start can still arrive through startForegroundService.
+                // Meet the foreground contract without revealing any profile data.
+                if (intent?.action == ACTION_START && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    runCatching {
+                        startForeground(VpnNotifications.ID,
+                            VpnNotifications.build(this, VpnStatus(VpnPhase.CONNECTING), liveUpdates = false))
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                    }
+                }
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
+        }
 
-        val config = intent?.getStringExtra(EXTRA_CONFIG).orEmpty()
-        val serverName = intent?.getStringExtra(EXTRA_SERVER).orEmpty()
-        geoDirectory = intent?.getStringExtra(EXTRA_GEO).orEmpty()
-        val splitMode = runCatching {
-            SplitMode.valueOf(intent?.getStringExtra(EXTRA_SPLIT_MODE) ?: SplitMode.OFF.name)
-        }.getOrDefault(SplitMode.OFF)
-        val splitPackages = intent?.getStringArrayExtra(EXTRA_SPLIT_PACKAGES)?.toSet().orEmpty()
-        val liveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, false) ?: false
-        profileSubscriptionUrls = intent?.getStringArrayExtra(EXTRA_SUBSCRIPTION_URLS).orEmpty().toSet()
-        val tunnelParams = TunnelParams(
-            mtu = intent?.getIntExtra(EXTRA_MTU, 1500) ?: 1500,
-            ipv6 = intent?.getBooleanExtra(EXTRA_IPV6, true) ?: true,
-            dns = intent?.getStringArrayExtra(EXTRA_DNS)?.toList().orEmpty(),
-            splitMode = splitMode,
-            splitPackages = splitPackages,
-            fakeDns = intent?.getBooleanExtra(EXTRA_FAKE_DNS, false) ?: false,
-            tcpStack = intent?.getStringExtra(EXTRA_TCP_STACK) ?: "user",
-            serverDns = intent?.getStringExtra(EXTRA_SERVER_DNS) ?: "auto",
-            proxyOnly = intent?.getBooleanExtra(EXTRA_PROXY_ONLY, false) ?: false,
-            proxyPort = intent?.getIntExtra(EXTRA_PROXY_PORT, 10808) ?: 10808,
-            randomLocalPort = intent?.getBooleanExtra(EXTRA_RANDOM_LOCAL_PORT, false) ?: false,
-            autoReconnect = intent?.getBooleanExtra(EXTRA_AUTO_RECONNECT, true) ?: true,
-            keepalive = intent?.getBooleanExtra(EXTRA_KEEPALIVE, false) ?: false,
-            background = intent?.getBooleanExtra(EXTRA_BACKGROUND, false) ?: false,
-            proxyHosts = intent?.getStringArrayExtra(EXTRA_PROXY_HOSTS)?.toList().orEmpty(),
-            chainConfig = intent?.getStringExtra(EXTRA_CHAIN_CONFIG),
-            chainProfile = intent?.getStringExtra(EXTRA_CHAIN_PROFILE),
-            bootstrapHostsJson = intent?.getStringExtra(EXTRA_BOOTSTRAP_HOSTS) ?: "{}",
-        )
-        connect(config, serverName, tunnelParams, liveNotification)
-        return START_STICKY
+        val profile = request.profile
+        if (!beginForeground(request.liveNotification)) return START_NOT_STICKY
+        notificationDismissed = false
+        lastLiveNotification = request.liveNotification
+        geoDirectory = request.geoDirectory
+        profileSubscriptionUrls = profile.urls
+        connect(profile.config, profile.name, profile.settings, request.liveNotification)
+        return START_NOT_STICKY
     }
+
+    private class StartRequest(
+        val revision: Long,
+        val profile: Profile,
+        val geoDirectory: String,
+        val liveNotification: Boolean,
+    )
 
     private fun cancelRecovery() {
         reconnectJob?.cancel()
@@ -623,39 +610,6 @@ class VeilVpnService : VpnService() {
     private fun SavedVpnProfile.toTunnelParams(): TunnelParams =
         tunnelParams(options, server.id, settings.splitMode, settings.splitPackages, bootstrapHostsJson)
 
-    private fun tunnelParams(
-        options: TunnelOptions,
-        serverId: String,
-        splitMode: SplitMode,
-        splitPackages: Set<String>,
-        bootstrapHostsJson: String,
-    ): TunnelParams {
-        val chain = options.chainServer?.takeIf { it.id != serverId }
-        val chainConfig = chain?.let { runCatching { it.coreInput() }.getOrNull() }?.let {
-            if (it is JsonPrimitive) it.content else it.toString()
-        }
-        return TunnelParams(
-            mtu = options.mtu,
-            ipv6 = options.ipv6,
-            dns = options.dnsServers,
-            splitMode = splitMode,
-            splitPackages = splitPackages,
-            fakeDns = options.fakeDns,
-            tcpStack = options.tcpStack.wire,
-            serverDns = options.serverDns,
-            proxyOnly = options.proxyOnly,
-            proxyPort = options.proxyPort,
-            randomLocalPort = options.randomLocalPort,
-            autoReconnect = options.autoReconnect,
-            keepalive = options.keepalive,
-            background = options.balancerBackgroundProbes,
-            proxyHosts = options.proxyHosts,
-            chainConfig = chainConfig,
-            chainProfile = chain?.id,
-            bootstrapHostsJson = bootstrapHostsJson,
-        )
-    }
-
     private fun switchFavorite(id: String, current: VpnStatus) {
         if (profileJob?.isActive == true) return
         val store = AndroidServerStore(applicationContext)
@@ -678,16 +632,36 @@ class VeilVpnService : VpnService() {
         }
     }
 
+    private fun beginForeground(live: Boolean): Boolean = try {
+        val status = VpnStatus(VpnPhase.CONNECTING)
+        startForeground(VpnNotifications.ID, VpnNotifications.build(this, status, liveUpdates = live))
+        true
+    } catch (_: Exception) {
+        if (params == null && !status.value.isBusy && lastConfig.isBlank()) {
+            fail(tr("Не удалось запустить службу VPN", "Could not start the VPN service"))
+        }
+        false
+    }
+
     private fun connectSavedProfile() {
+        if (!beginForeground(false)) return
         notificationDismissed = false
-        val connecting = VpnStatus(VpnPhase.CONNECTING)
-        startForeground(VpnNotifications.ID, VpnNotifications.build(this, connecting, liveUpdates = false))
-        publish(connecting)
+        publish(VpnStatus(VpnPhase.CONNECTING))
+        val token = revision
         profileJob = serviceScope.launch {
             try {
-                val profile = withContext(Dispatchers.IO) { loadSavedVpnProfile(applicationContext) }
-                if (!profile.options.proxyOnly) {
-                    check(VpnService.prepare(this@VeilVpnService) == null) { getString(R.string.vpn_controls_permission) }
+                val profile = withContext(Dispatchers.IO) {
+                    val store = AndroidServerStore(applicationContext)
+                    val selected = store.loadSelectedId()
+                    val saved = loadSavedVpnProfile(applicationContext)
+                    check(selected == saved.server.id && store.loadSelectedId() == selected)
+                    check(AndroidTunnelConfig.profileId(saved.config) == selected)
+                    saved
+                }
+                if (!operations.current(token) || revoked) return@launch
+                if (!profile.options.proxyOnly && VpnService.prepare(this@VeilVpnService) != null) {
+                    fail(getString(R.string.vpn_controls_permission))
+                    return@launch
                 }
                 geoDirectory = profile.geoDirectory
                 lastLiveNotification = profile.settings.liveNotification
@@ -700,8 +674,9 @@ class VeilVpnService : VpnService() {
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
-                fail(error.message ?: getString(R.string.vpn_controls_error))
+            } catch (_: Exception) {
+                // Storage or parser errors can contain private subscription data.
+                if (operations.current(token) && !revoked) fail(getString(R.string.vpn_controls_error))
             }
         }
     }
@@ -917,12 +892,11 @@ class VeilVpnService : VpnService() {
             geoDirectory = ""
             paused = false
         }
-        if (resetStatus) {
-            reset(this)
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
-                else @Suppress("DEPRECATION") stopForeground(true)
-            }
+        if (resetStatus) reset(this)
+        // Do not leave a connecting foreground service behind on an error path.
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
+            else @Suppress("DEPRECATION") stopForeground(true)
         }
     }
 
@@ -936,6 +910,7 @@ class VeilVpnService : VpnService() {
     override fun onRevoke() {
         // This callback can arrive on a Binder thread in the middle of JNI work.
         revoked = true
+        starts.cancel()
         operations.advance()
         serviceScope.launch { teardown(resetStatus = true) }
         super.onRevoke()
@@ -943,6 +918,7 @@ class VeilVpnService : VpnService() {
 
     override fun onDestroy() {
         revoked = true
+        starts.cancel()
         teardown(resetStatus = status.value.phase != VpnPhase.ERROR)
         serviceScope.cancel()
         super.onDestroy()

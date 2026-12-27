@@ -15,7 +15,10 @@ open class VpnService : Context() {
     open fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = error("No service")
     open fun onRevoke() {}
     open fun onDestroy() {}
-    fun startForeground(id: Int, notification: Any) { Fakes.foreground = true }
+    fun startForeground(id: Int, notification: Any) {
+        check(!Fakes.forbidForeground) { "synthetic private foreground failure" }
+        Fakes.foreground = true
+    }
     fun stopForeground(remove: Int) { Fakes.foreground = false }
     fun stopForeground(remove: Boolean) { Fakes.foreground = false }
     fun stopSelf() { Fakes.stopCalls++ }
@@ -29,7 +32,7 @@ open class VpnService : Context() {
         fun addRoute(ip: String, bits: Int) = this
         fun addDnsServer(ip: String) = apply { dns += ip }
         fun addDisallowedApplication(pkg: String) = this
-        fun addAllowedApplication(pkg: String) = this
+        fun addAllowedApplication(pkg: String) = apply { Fakes.allowedPackages += pkg }
         fun establish(): ParcelFileDescriptor? = Fakes.openTun(mtu, dns)
     }
 }

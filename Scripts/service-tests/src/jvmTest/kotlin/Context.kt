@@ -23,8 +23,8 @@ open class Context {
     val applicationContext: Context get() = this
     val packageName = "synthetic.test"
     val packageManager = PackageManager()
-    fun startService(intent: Intent): String { Fakes.dispatch(intent); return "fake" }
-    fun startForegroundService(intent: Intent) = startService(intent)
+    fun startService(intent: Intent): String { Fakes.send(intent, foreground = false); return "fake" }
+    fun startForegroundService(intent: Intent): String { Fakes.send(intent, foreground = true); return "fake" }
     fun getSystemService(name: String): Any = NotificationManager()
     fun <T> getSystemService(type: Class<T>): T? = null
     fun getString(id: Int) = "simulated-$id"

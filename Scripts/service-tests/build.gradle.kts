@@ -11,6 +11,7 @@ val serviceSources = tasks.register<Sync>("copyServiceSources") {
         include("androidMain/$platform/VeilVpnService.kt")
         include("androidMain/$platform/VpnSessionClock.kt")
         include("jvmShared/$platform/ReloadTickets.kt")
+        include("jvmShared/$platform/StartTickets.kt")
         include("jvmShared/$platform/TunnelTransactions.kt")
         include("commonMain/kotlin/dev/local/veil/core/TunnelOptions.kt")
     }

@@ -125,6 +125,7 @@ class VeilState(
                         val resolved = resolveSavedServer(id, servers, settings.groups)?.id
                         if (resolved != selectedId) {
                             // A widget may have committed a different profile.
+                            connectJob?.cancel()
                             if (pendingSwitch != null) cancelSwitch()
                             selectedId = resolved
                         }
@@ -296,19 +297,22 @@ class VeilState(
 
     private class PendingSwitch(val previous: String?, val id: String, val proposedGroup: ServerGroup?)
 
-    // The running profile and the candidate must both remain resolvable until
-    // the service commits or restores the previous transport.
+    // Protect the selection during the permission prompt as well as both
+    // sides of a live switch. A refresh can change a node without changing its ID.
     private fun blocksSwitch(
         nodes: List<ProxyConfig> = servers,
         groups: List<ServerGroup> = settings.groups,
     ): Boolean {
-        val pending = pendingSwitch ?: return false
-        val changed = listOfNotNull(pending.previous, pending.id).any { id ->
+        val pending = pendingSwitch
+        val starting = selectedId?.takeIf { connectJob?.isActive == true }
+        if (pending == null && starting == null) return false
+        val proposed = pending?.proposedGroup
+        val changed = listOfNotNull(pending?.previous, pending?.id, starting).any { id ->
             val old = settings.groups.firstOrNull { it.id == id }
             val new = groups.firstOrNull { it.id == id }
             old != new || old?.members(servers) != new?.members(nodes) ||
                 resolveSavedServer(id, servers, settings.groups) != resolveSavedServer(id, nodes, groups)
-        } || pending.proposedGroup?.members(servers) != pending.proposedGroup?.members(nodes)
+        } || proposed?.members(servers) != proposed?.members(nodes)
         if (changed) showBulletin(waitForSwitch(), BulletinKind.INFO)
         return changed
     }
@@ -985,15 +989,20 @@ class VeilState(
     fun removeSubscription(subscription: Subscription) {
         val url = subscription.url
         val status = container.vpn.status.value
+        val starting = connectJob?.isActive == true
         val selectedProfileUsesSubscription = selected?.source == url || activeGroup?.let { group ->
-            group.source == url || (group.kind == GroupKind.URLTEST && group.members(servers).any { it.source == url })
+            group.source == url || ((starting || group.kind == GroupKind.URLTEST) &&
+                group.members(servers).any { it.source == url })
         } == true
-        val pendingConnection = connectJob?.isActive == true || switchJob?.isActive == true
+        val pendingConnection = starting || switchJob?.isActive == true
         val disconnect = url in status.profileSubscriptionUrls ||
             (selectedProfileUsesSubscription && (pendingConnection || status.isBusy))
 
         val next = servers.filterNot { it.source == url }
         val groups = settings.groups.filterNot { it.source == url }
+        // Explicit source removal cancels a pending start before the edit guard.
+        // A late permission result must not use a deleted profile.
+        if (disconnect) connectJob?.cancel()
         if (blocksSwitch(next, groups)) return
         invalidateSource(url)
         saveSettings(settings.copy(groups = groups))
@@ -1003,7 +1012,6 @@ class VeilState(
         container.store.saveSubscriptions(subscriptions)
         updateSelection(selected?.id)
         if (disconnect) {
-            connectJob?.cancel()
             cancelSwitch()
             scope.launch { container.vpn.disconnect() }
         }

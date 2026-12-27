@@ -35,6 +35,7 @@ import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ServerSwitchTest {
@@ -190,15 +191,111 @@ class ServerSwitchTest {
         assertTrue(vpn.requests.isEmpty())
     }
 
+    @Test fun permissionPromptProtectsTheExactServerUntilStartCompletes() = scenario(VpnPhase.DISCONNECTED) {
+        val initial = state.selected!!
+        val grant = waitForConsent()
+        state.select("b")
+        state.replaceServer(initial.copy(address = "changed.invalid"))
+        state.removeServer("a")
+        assertEquals(initial, state.selected)
+        assertSaved("a")
+        assertTrue(store.writes.isEmpty())
+        grant.complete(Unit)
+        while (vpn.starts.isEmpty()) yield()
+        assertEquals(initial, vpn.starts.single().first)
+        state.select("b")
+        assertSaved("b")
+    }
+
+    @Test fun waitingForConsentProtectsTheGroupAndMemberConfiguration() =
+        scenario(VpnPhase.DISCONNECTED, selected = "group") {
+            val initial = state.activeGroup!!
+            val members = initial.members(state.servers)
+            val grant = waitForConsent()
+            state.saveGroups(state.settings.groups.map {
+                if (it.id == initial.id) it.copy(selectedId = "b") else it
+            })
+            state.removeGroup(initial.id)
+            state.replaceServer(members.first().copy(port = 8443))
+            state.removeServer("b")
+            state.saveSettings(state.settings.copy(autoConnect = true))
+            assertEquals(initial, state.activeGroup)
+            assertEquals(members, initial.members(state.servers))
+            assertTrue(settings.load().autoConnect)
+            assertSaved("group")
+            grant.complete(Unit)
+            while (vpn.starts.isEmpty()) yield()
+            val (server, options) = vpn.starts.single()
+            assertEquals("a.invalid", server.address)
+            assertEquals(initial, options.groups.single { it.id == initial.id })
+        }
+
+    @Test fun removingSelectedSubscriptionCancelsConsentAndDiscardsLateGrant() =
+        scenario(VpnPhase.DISCONNECTED, sourceNode = "a") {
+            val grant = waitForConsent()
+            state.removeSubscription(state.subscriptions.single())
+            grant.complete(Unit)
+            while (vpn.disconnects == 0) yield()
+            assertTrue(state.subscriptions.isEmpty())
+            assertTrue(store.loadSubscriptions().isEmpty())
+            assertTrue(state.servers.none { it.id == "a" })
+            assertNull(state.selectedId)
+            assertNull(store.persisted)
+            assertTrue(vpn.starts.isEmpty())
+            assertEquals(1, vpn.disconnects)
+        }
+
+    @Test fun removingABalancerMemberSourceCancelsThePendingGroupStart() =
+        scenario(VpnPhase.DISCONNECTED, selected = "balance", sourceNode = "c") {
+            val grant = waitForConsent()
+            val member = state.servers.single { it.id == "c" }
+            state.replaceServer(member.copy(address = "changed.invalid"))
+            state.removeServer(member.id)
+            assertTrue(member in state.servers)
+            state.removeSubscription(state.subscriptions.single())
+            grant.complete(Unit)
+            while (vpn.disconnects == 0) yield()
+            assertTrue(state.subscriptions.isEmpty())
+            assertEquals(listOf("b"), state.activeGroup!!.members(state.servers).map { it.id })
+            assertSaved("balance")
+            assertTrue(vpn.starts.isEmpty())
+        }
+
+    @Test fun unrelatedSourceRemovalDoesNotBlockOrCancelAStart() =
+        scenario(VpnPhase.DISCONNECTED, sourceNode = "c") {
+            val grant = waitForConsent()
+            state.removeSubscription(state.subscriptions.single())
+            assertTrue(state.subscriptions.isEmpty())
+            assertTrue(state.servers.none { it.id == "c" })
+            grant.complete(Unit)
+            while (vpn.starts.isEmpty()) yield()
+            assertEquals("a", vpn.starts.single().first.id)
+            assertSaved("a")
+            assertEquals(0, vpn.disconnects)
+        }
+
+    @Test fun externalSelectionCancelsAnOutdatedConsentRequest() = scenario(VpnPhase.DISCONNECTED) {
+        val grant = waitForConsent()
+        store.persisted = "c"
+        store.selectionChanges.emit("c")
+        while (state.selectedId != "c") yield()
+        grant.complete(Unit)
+        yield()
+        assertSaved("c")
+        assertTrue(vpn.starts.isEmpty())
+        assertTrue(store.writes.isEmpty())
+    }
+
     private fun scenario(
         phase: VpnPhase = VpnPhase.CONNECTED,
         selected: String = "a",
+        sourceNode: String? = null,
         body: suspend Fixture.() -> Unit,
     ) = runBlocking {
         withTimeout(10_000) {
             withContext(Dispatchers.Main) {
                 val lifetime = Job(coroutineContext[Job])
-                val app = Fixture(phase, selected)
+                val app = Fixture(phase, selected, sourceNode)
                 try {
                     app.state = VeilState(app, CoroutineScope(coroutineContext + lifetime))
                     while (!app.state.subscriptionsLoaded || app.store.selectionChanges.subscriptionCount.value == 0) yield()
@@ -217,6 +314,9 @@ class ServerSwitchTest {
         override val coreAvailable = true
         override val coreVersion: String? = null
         val requests = mutableListOf<Pair<ProxyConfig, TunnelOptions>>()
+        val starts = mutableListOf<Pair<ProxyConfig, TunnelOptions>>()
+        val waiting = CompletableDeferred<Unit>()
+        var consent: CompletableDeferred<Unit>? = null
         var disconnects = 0
         var beforeSend: suspend () -> Unit = {}
         val reply = CompletableDeferred<Result<Unit>>()
@@ -238,31 +338,56 @@ class ServerSwitchTest {
         }
 
         override suspend fun disconnect() { disconnects++ }
-        override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Nothing = error("Unexpected connect")
+        override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit> {
+            val grant = checkNotNull(consent) { "Unexpected connect" }
+            waiting.complete(Unit)
+            grant.await()
+            starts.add(server to options)
+            return Result.success(Unit)
+        }
         override suspend fun probe(server: ProxyConfig, options: TunnelOptions): Nothing = error("Unexpected probe")
         override fun clearError(): Nothing = error("Unexpected reset")
     }
 
-    private class MemoryStore(@Volatile var persisted: String?) : ServerStore {
+    private class MemoryStore(@Volatile var persisted: String?, private val sourceNode: String?) : ServerStore {
         override val selectionChanges = MutableSharedFlow<String?>(extraBufferCapacity = 8)
         val writes = mutableListOf<String?>()
-        override fun load() = listOf("a", "b", "c").map {
-            ProxyConfig(id = it, name = "Same label", proto = ProxyProtocol.VLESS, address = "$it.invalid", port = 443)
+        private val source = "https://panel.invalid/list"
+        private var subscriptions = if (sourceNode == null) emptyList() else listOf(Subscription(url = source))
+        @Volatile private var nodes = listOf("a", "b", "c").map { id ->
+            ProxyConfig(
+                id = id, name = "Same label", proto = ProxyProtocol.VLESS, address = "$id.invalid", port = 443,
+                source = if (id == sourceNode) source else null,
+            )
         }
-        override fun save(servers: List<ProxyConfig>): Nothing = error("Unexpected node changes")
+        override fun load() = nodes
+        override fun save(servers: List<ProxyConfig>) {
+            check(sourceNode != null) { "Unexpected node changes" }
+            nodes = servers
+        }
         override fun loadSelectedId() = persisted
         override fun saveSelectedId(id: String?) {
             writes.add(id)
             persisted = id
         }
-        override fun loadSubscriptions() = emptyList<Subscription>()
-        override fun saveSubscriptions(subscriptions: List<Subscription>): Nothing = error("Unexpected source changes")
+        override fun loadSubscriptions() = subscriptions
+        override fun saveSubscriptions(subscriptions: List<Subscription>) {
+            check(sourceNode != null) { "Unexpected source changes" }
+            this.subscriptions = subscriptions
+        }
     }
 
-    private class Fixture(phase: VpnPhase, selected: String) : AppContainer {
+    private class Fixture(phase: VpnPhase, selected: String, sourceNode: String?) : AppContainer {
         lateinit var state: VeilState
         override val vpn = Tunnel(phase)
-        override val store = MemoryStore(selected)
+        override val store = MemoryStore(selected, sourceNode)
+        suspend fun waitForConsent(): CompletableDeferred<Unit> {
+            val grant = CompletableDeferred<Unit>()
+            vpn.consent = grant
+            state.toggleTunnel(vpn.status.value)
+            vpn.waiting.await()
+            return grant
+        }
         fun assertSaved(id: String) {
             assertEquals(id, state.selectedId)
             assertEquals(id, store.loadSelectedId())

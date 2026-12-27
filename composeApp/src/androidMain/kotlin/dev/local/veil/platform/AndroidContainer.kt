@@ -29,7 +29,9 @@ import dev.local.veil.core.parseCoreRulesText
 import dev.local.veil.core.parseSmartRulesJson
 import dev.local.veil.core.parseSpeedtestReport
 import dev.local.veil.core.parseSpeedtestServer
-import kotlinx.coroutines.CompletableDeferred
+import dev.local.veil.ui.tr
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,14 +76,13 @@ class AndroidVpnController(
     override val coreVersion get() = if (coreAvailable) VeilCore.version else null
 
     private var pollJob: Job? = null
-    private var pendingPermission: CompletableDeferred<Boolean>? = null
+    private val permission = VpnPermissionRequest()
 
     private val tunnelConfig = AndroidTunnelConfig(geoDirectory, logFile)
 
     private val permissionLauncher =
         activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            pendingPermission?.complete(result.resultCode == android.app.Activity.RESULT_OK)
-            pendingPermission = null
+            permission.respond(result.resultCode == android.app.Activity.RESULT_OK)
         }
 
     init {
@@ -110,23 +111,41 @@ class AndroidVpnController(
 
     override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
+            val revision = VeilVpnService.revision
             val config = tunnelConfig.build(server, options)
-            if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
+            if (!options.proxyOnly && !ensurePermission()) {
+                error(tr("Разрешение на VPN не выдано", "VPN permission was not granted"))
+            }
 
             val settings = settingsStore.load()
-            VeilVpnService.start(
-                context = activity.applicationContext,
-                configJson = config,
-                serverId = server.id,
-                serverName = server.name,
-                subscriptionUrls = options.subscriptionUrlsFor(server),
-                options = options,
-                geoDirectory = geoDirectory,
-                splitMode = settings.splitMode,
-                splitPackages = settings.splitPackages,
-                liveNotification = settings.liveNotification,
-                bootstrapHostsJson = "{}",
-            )
+            currentCoroutineContext().ensureActive()
+            val live = VeilVpnService.status.value
+            val retry = tr("Запрос на подключение устарел. Повторите попытку.", "Connection request expired. Please try again.")
+            check(revision == VeilVpnService.revision && !live.isConnected && !live.isBusy) { retry }
+            val delivery = try {
+                VeilVpnService.start(
+                    context = activity.applicationContext,
+                    configJson = config,
+                    serverId = server.id,
+                    serverName = server.name,
+                    subscriptionUrls = options.subscriptionUrlsFor(server),
+                    options = options,
+                    geoDirectory = geoDirectory,
+                    splitMode = settings.splitMode,
+                    splitPackages = settings.splitPackages,
+                    liveNotification = settings.liveNotification,
+                    bootstrapHostsJson = "{}",
+                    expectedRevision = revision,
+                )
+            } catch (_: Exception) {
+                error(tr("Не удалось запустить службу VPN", "Could not start the VPN service"))
+            }
+            try {
+                check(delivery.await()) { retry }
+            } finally {
+                // A cancelled UI operation must not leave an unclaimed profile behind.
+                delivery.cancel()
+            }
         }
 
     private fun upTotal(): Long = Native.total(true)
@@ -437,10 +456,7 @@ class AndroidVpnController(
 
     private suspend fun ensurePermission(): Boolean {
         val intent = VpnService.prepare(activity) ?: return true
-        val deferred = CompletableDeferred<Boolean>()
-        pendingPermission = deferred
-        permissionLauncher.launch(intent)
-        return deferred.await()
+        return permission.ask { permissionLauncher.launch(intent) } && VpnService.prepare(activity) == null
     }
 }
 

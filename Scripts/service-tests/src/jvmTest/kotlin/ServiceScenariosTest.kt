@@ -1,7 +1,12 @@
 package dev.local.veil.platform
 
+import android.content.Intent
+import android.os.Build
+import dev.local.veil.core.ProxyConfig
+import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
 import kotlinx.coroutines.*
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -77,7 +82,261 @@ private suspend fun scenario(name: String, block: suspend () -> Unit) {
     println("PASS $name")
 }
 
+// Capture the real outbound Intent at the Android boundary. Delivery happens
+// separately, on the serial fake Main dispatcher, just like onStartCommand.
+private fun queuedStart(
+    id: String,
+    config: String = payload(id),
+    candidate: TunnelOptions = options(),
+    onlyPackage: String? = null,
+    onSend: (Intent) -> Unit = {},
+): Intent {
+    val previous = Fakes.interceptStart
+    var sent: Intent? = null
+    Fakes.interceptStart = { intent, foreground ->
+        check(foreground == (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)) { "Wrong Android dispatch API" }
+        check(sent == null) { "A single request sent more than one START" }
+        sent = intent
+        onSend(intent)
+    }
+    try {
+        VeilVpnService.start(
+            context = host,
+            configJson = config,
+            serverId = id,
+            serverName = id,
+            subscriptionUrls = setOf("source-$id"),
+            options = candidate,
+            geoDirectory = "fixture-geo",
+            splitMode = if (onlyPackage != null) SplitMode.INCLUDE else SplitMode.OFF,
+            splitPackages = setOfNotNull(onlyPackage),
+            liveNotification = true,
+            bootstrapHostsJson = """{"node.invalid":"192.0.2.17"}""",
+        )
+    } finally {
+        Fakes.interceptStart = previous
+    }
+    return checkNotNull(sent) { "start() did not dispatch an ACTION_START" }
+}
+
+private suspend fun deliverStart(intent: Intent) {
+    host.onStartCommand(intent, 0, Fakes.seq.incrementAndGet())
+    yield()
+}
+
+private fun verifyNoStart() {
+    assertThat(!status.isConnected && !VeilCore.isRunning && Fakes.fds.isEmpty(), "premature VPN session")
+    assertThat(Fakes.events.none { it.startsWith("open:") || it.startsWith("start:") },
+        "invalid request opened a tunnel or started the engine")
+    assertThat(!Fakes.foreground && Fakes.errors.isEmpty(), "unexpected foreground service")
+    assertThat(Fakes.notifications.none {
+        it.isConnected || it.serverName.isNotEmpty() || it.profileSubscriptionUrls.isNotEmpty()
+    }, "stale START published session details")
+}
+
+private suspend fun activate(intent: Intent, id: String, mtu: Int = 1430) {
+    deliverStart(intent)
+    waitUntil { status.isConnected || status.phase == VpnPhase.ERROR }
+    verifyLive(id, mtu)
+    assertThat(Fakes.events.filter { it.startsWith("start:") } == listOf("start:$id"), "exactly one native start")
+}
+
+private suspend fun verifyIgnoredWhileLive(intent: Intent) {
+    val before = status
+    val stops = Fakes.stopCalls
+    val events = Fakes.events.toList()
+    val notifications = Fakes.notifications.size
+    deliverStart(intent)
+    assertThat(status == before && Fakes.events.toList() == events && Fakes.stopCalls == stops &&
+        Fakes.notifications.size == notifications, "invalid START affected a live session")
+    verifyLive(before.serverName)
+}
+
+private fun invalidStarts(): List<Intent> {
+    fun start() = Intent(host, VeilVpnService::class.java).setAction(VeilVpnService.ACTION_START)
+    return listOf(
+        start(),
+        start().putExtra("start_id", ""),
+        start().putExtra("start_id", "not-a-uuid"),
+        start().putExtra("start_id", UUID.randomUUID().toString()),
+        // The former payload format must never be treated as an alternative.
+        start().putExtra("config", payload("C")).putExtra("server", "C"),
+    )
+}
+
+private suspend fun coldScenario(name: String, api: Int = 36, block: suspend () -> Unit) {
+    Fakes.reset()
+    val original = Build.VERSION.SDK_INT
+    try {
+        Build.VERSION.SDK_INT = api
+        block()
+        if (status.isConnected) close() else {
+            verifyStopped()
+            host.onDestroy()
+        }
+    } finally {
+        Build.VERSION.SDK_INT = original
+    }
+    println("PASS $name")
+}
+
+private suspend fun coldStarts() {
+    coldScenario("expired START after simulated sleep cannot consume the next attempt") {
+        val old = queuedStart("A")
+        Fakes.clockAdvance = 20_000
+        deliverStart(old)
+        verifyNoStart()
+        assertThat(!Fakes.foreground, "discarded command left foreground status")
+        activate(queuedStart("B"), "B")
+    }
+    coldScenario("START uses a snapshot of DNS and proxy hosts") {
+        val dns = options().dnsServers.toMutableList()
+        val hosts = mutableListOf("initial.invalid")
+        val intent = queuedStart("A", candidate = options().copy(dnsServers = dns, proxyHosts = hosts))
+        hosts.clear()
+        dns.clear()
+        activate(intent, "A")
+        assertThat(VeilCore.launchOptions?.proxyHosts == listOf("initial.invalid"), "mutable startup list escaped")
+    }
+    coldScenario("a widget or tile start reads the selected server and retires the older app request") {
+        val old = queuedStart("A")
+        Fakes.selected = "B"
+        VeilVpnService.toggleFromControl(host)
+        waitUntil { status.isConnected }
+        verifyLive("B")
+        verifyIgnoredWhileLive(old)
+    }
+    coldScenario("a changed saved selection during widget startup cannot open the old server") {
+        Fakes.onSavedRead = { Fakes.selected = "C" }
+        VeilVpnService.toggleFromControl(host)
+        waitUntil { status.phase == VpnPhase.ERROR }
+        verifyNoStart()
+        VeilVpnService.stop(host)
+        waitUntil { status.phase == VpnPhase.DISCONNECTED }
+    }
+    coldScenario("saved profile errors stay out of public service status and notifications") {
+        Fakes.onSavedRead = { error("synthetic private parser data") }
+        VeilVpnService.toggleFromControl(host)
+        waitUntil { status.phase == VpnPhase.ERROR }
+        verifyNoStart()
+        assertThat(Fakes.notifications.none { "private" in it.message.orEmpty() } &&
+            "private" !in status.message.orEmpty(), "raw parser failure escaped")
+        VeilVpnService.stop(host)
+        waitUntil { status.phase == VpnPhase.DISCONNECTED }
+    }
+    coldScenario("foreground denial does not run JNI or publish exception details") {
+        Fakes.forbidForeground = true
+        deliverStart(queuedStart("A"))
+        assertThat(status.phase == VpnPhase.ERROR && "private" !in status.message.orEmpty(), "foreground failure")
+        verifyNoStart()
+        VeilVpnService.stop(host)
+        waitUntil { status.phase == VpnPhase.DISCONNECTED }
+    }
+    coldScenario("system redelivery and duplicate START cannot resume a paused VPN") {
+        val start = queuedStart("A")
+        activate(start, "A")
+        VeilVpnService.togglePause(host)
+        waitUntil { status.isPaused }
+        val events = Fakes.events.toList()
+        host.onStartCommand(null, 0, Fakes.seq.incrementAndGet())
+        deliverStart(start)
+        assertThat(status.isPaused && !VeilCore.isRunning && events == Fakes.events.toList(), "unexpected resume")
+        VeilVpnService.stop(host)
+        waitUntil { status.phase == VpnPhase.DISCONNECTED }
+    }
+    coldScenario("Android API 36 delayed START: opaque UUID only, 1.2 MB profile and options reach JNI") {
+        val chain = ProxyConfig("synthetic-chain")
+        val candidate = options(1390).copy(ipv6 = false, fakeDns = true, keepalive = true,
+            balancerBackgroundProbes = true, proxyHosts = listOf("origin.invalid"), chainServer = chain)
+        val large = "{\"remarks\":\"A\",\"padding\":\"" + "X".repeat(1_200_000) + "\"}"
+        val start = queuedStart("A", large, candidate)
+        yield()
+        verifyNoStart()
+        activate(start, "A", 1390)
+        val native = checkNotNull(VeilCore.launchOptions)
+        assertThat(VeilCore.launchConfig == large && native.geoDir == "fixture-geo", "startup payload changed")
+        assertThat(native.chainProfile == chain.id && native.chainConfig == chain.id, "lost chain options")
+        assertThat(!native.ipv6 && native.fakeDns && native.keepalive && native.background &&
+            native.proxyHosts == candidate.proxyHosts && Fakes.liveNotification, "lost startup settings")
+        assertThat(native.bootstrapHostsJson == """{"node.invalid":"192.0.2.17"}""", "lost bootstrap hosts")
+    }
+    coldScenario("Android/TV API 25 START uses startService and preserves the split-app selection", api = 25) {
+        val start = queuedStart("B", onlyPackage = "org.example.tv.player")
+        verifyNoStart()
+        activate(start, "B")
+        assertThat(Fakes.allowedPackages.toList() == listOf("org.example.tv.player"), "lost app allowlist")
+    }
+    for (oldFirst in listOf(true, false)) {
+        val order = if (oldFirst) "A then B" else "B then A"
+        coldScenario("START A superseded by START B, delivered $order: only B runs") {
+            val a = queuedStart("A")
+            val b = queuedStart("B")
+            assertThat(a.getStringExtra("start_id") != b.getStringExtra("start_id"), "START reused a UUID")
+            if (oldFirst) {
+                deliverStart(a)
+                verifyNoStart()
+            }
+            activate(b, "B")
+            if (!oldFirst) verifyIgnoredWhileLive(a)
+        }
+    }
+    coldScenario("STOP before delivery invalidates a delayed START") {
+        val old = queuedStart("A")
+        VeilVpnService.stop(host)
+        // Android has queued STOP, but its handler has not run on Main yet.
+        deliverStart(old)
+        verifyNoStart()
+        waitUntil { Fakes.stopCalls > 0 && status.phase == VpnPhase.DISCONNECTED }
+        deliverStart(old)
+        verifyNoStart()
+        verifyStopped()
+    }
+    coldScenario("missing, empty, malformed, foreign and old-format START cannot consume a queued request") {
+        val valid = queuedStart("B")
+        for (invalid in invalidStarts()) {
+            deliverStart(invalid)
+            verifyNoStart()
+        }
+        activate(valid, "B")
+    }
+    coldScenario("duplicate and foreign START cannot interrupt a live session") {
+        val a = queuedStart("A")
+        activate(a, "A")
+        verifyIgnoredWhileLive(a)
+        for (invalid in invalidStarts()) verifyIgnoredWhileLive(invalid)
+    }
+    coldScenario("throwing Android dispatch invalidates the undelivered START and permits retry") {
+        lateinit var rejected: Intent
+        val result = runCatching {
+            queuedStart("A") {
+                rejected = it
+                throw IllegalStateException("synthetic dispatch failure")
+            }
+        }
+        assertThat(result.isFailure, "caller missed a dispatch failure")
+        deliverStart(rejected)
+        verifyNoStart()
+        activate(queuedStart("B"), "B")
+    }
+    coldScenario("late dispatch failure of START A cannot revoke an overlapping START B") {
+        lateinit var rejected: Intent
+        lateinit var newer: Intent
+        val result = runCatching {
+            queuedStart("A") {
+                rejected = it
+                newer = queuedStart("B")
+                throw IllegalStateException("synthetic earlier dispatch failure")
+            }
+        }
+        assertThat(result.isFailure, "caller missed an overlapping dispatch failure")
+        deliverStart(rejected)
+        verifyNoStart()
+        activate(newer, "B")
+    }
+}
+
 private suspend fun checks() {
+    coldStarts()
     scenario("START A -> accepted hot RELOAD B -> STOP") {
         val oldFd = Fakes.fds.keys.single()
         reload()
