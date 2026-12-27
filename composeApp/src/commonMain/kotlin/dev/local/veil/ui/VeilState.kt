@@ -13,6 +13,7 @@ import dev.local.veil.core.Pairing
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
+import dev.local.veil.core.RedirectFailure
 import dev.local.veil.core.RoutingPreset
 import dev.local.veil.core.RoutingRule
 import dev.local.veil.core.ServerGroup
@@ -20,6 +21,8 @@ import dev.local.veil.core.ShareLink
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.SubscriptionPayload
+import dev.local.veil.core.SubscriptionRedirect
+import dev.local.veil.core.SubscriptionTooLarge
 import dev.local.veil.core.TransferPayload
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.newId
@@ -32,10 +35,14 @@ import dev.local.veil.platform.SubscriptionFetch
 import dev.local.veil.platform.SubscriptionUsage
 import dev.local.veil.platform.VpnPhase
 import dev.local.veil.platform.VpnStatus
+import dev.local.veil.platform.subscriptionHost
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -78,28 +85,50 @@ class VeilState(
         }
     }
 
+    private val sourcesReady = CompletableDeferred<Boolean>()
+    internal val redirects = RedirectPrompts()
+    private val redirectReview = mutableStateMapOf<String, Boolean>()
+    private val sourceRequests = mutableMapOf<String, SubscriptionRedirect>()
+
     init {
         syncCoreLanguage(settings.language)
         syncUserAgent(settings)
         scope.launch(Dispatchers.IO) {
-
-            val loadedSettings = container.settings.load()
-            val s = container.store.load()
-            val subs = container.store.loadSubscriptions()
-            val sel = container.store.loadSelectedId()
-            community.load(loadedSettings.communityLists)
+            try {
+                val loadedSettings = container.settings.load()
+                val savedServers = container.store.load()
+                val savedSources = container.store.loadSubscriptions()
+                val savedSelection = container.store.loadSelectedId()
+                community.load(loadedSettings.communityLists)
+                withContext(Dispatchers.Main) {
+                    servers = savedServers
+                    subscriptions = savedSources
+                    selectedId = resolveSavedServer(savedSelection, savedServers, settings.groups)?.id
+                    if (savedSelection != null && selectedId == null) reportMissingSelection()
+                    subscriptionsLoaded = true
+                    sourcesReady.complete(true)
+                }
+            } catch (cancel: CancellationException) {
+                sourcesReady.cancel()
+                throw cancel
+            } catch (_: Exception) {
+                sourcesReady.complete(false)
+                withContext(Dispatchers.Main) {
+                    showBulletin(storageError(), BulletinKind.ERROR)
+                }
+                return@launch
+            }
             withContext(Dispatchers.Main) {
-                servers = s
-                subscriptions = subs
-                selectedId = resolveSavedServer(sel, s, settings.groups)?.id
-                if (sel != null && selectedId == null) reportMissingSelection()
-                subscriptionsLoaded = true
                 container.store.selectionChanges.collect { id ->
                     if (id != selectedId) selectedId = resolveSavedServer(id, servers, settings.groups)?.id
                 }
             }
         }
     }
+    private fun storageError(): String =
+        tr("Не удалось прочитать сохранённые подписки. Перезапустите приложение.",
+           "Could not read stored subscriptions. Restart the app.")
+
     private var operationBusy by mutableStateOf(false)
     private val subscriptionRefreshJobs = mutableStateMapOf<String, Job>()
     val busy: Boolean get() = operationBusy || subscriptionRefreshJobs.isNotEmpty()
@@ -207,7 +236,7 @@ class VeilState(
 
     fun regenerateDeviceId() {
         deviceId = container.subscriptions.regenerateDeviceId()
-        showBulletin(tr("Новый ID устройства: $deviceId", "New device ID: $deviceId"), BulletinKind.SUCCESS)
+        showBulletin(tr("ID устройства обновлён", "Device ID updated"), BulletinKind.SUCCESS)
     }
 
     fun setDeviceId(raw: String): Boolean {
@@ -536,9 +565,8 @@ class VeilState(
             is AddInput.Kind.Subscription -> {
                 operationBusy = true
                 bulletin = null
-                val error = fetchAndAdd(kind.url, name.trim())
-                operationBusy = false
-                error
+                try { fetchAndAdd(kind.url, name.trim()) }
+                finally { operationBusy = false }
             }
             is AddInput.Kind.Servers -> applyBody(kind.body, source = null, usage = null)
             is AddInput.Kind.Invalid -> tr("Это не ссылка и не адрес подписки", "Not a link or subscription URL")
@@ -572,31 +600,115 @@ class VeilState(
         scope.launch {
             operationBusy = true
             bulletin = null
-            fetchAndAdd(url)
-            operationBusy = false
+            try { fetchAndAdd(url) }
+            finally { operationBusy = false }
         }
     }
 
-    private suspend fun fetchAndAdd(url: String, name: String = ""): String? {
+    fun needsRedirectReview(url: String): Boolean = redirectReview[url] == true
+
+    private fun invalidateSource(url: String) {
+        sourceRequests.remove(url)
+        subscriptionRefreshJobs.remove(url)?.cancel()
+        redirectReview.remove(url)
+        redirects.cancel(url)
+    }
+
+    fun revokeRedirects(url: String) {
+        invalidateSource(url)
+        updateSubscription(url) { it.copy(approvedOrigins = emptyList()) }
+        showBulletin(tr("Разрешения отозваны", "Permissions revoked"), BulletinKind.INFO)
+    }
+
+    // Incoming links can arrive before disk restore. Wait for the stored
+    // consent and per-source device policy before preparing the first request.
+    private suspend fun fetchAndAdd(
+        url: String,
+        name: String = "",
+        refreshing: Boolean = false,
+        automatic: Boolean = false,
+    ): String? {
+        if (!sourcesReady.await()) return storageError()
         val existing = subscriptions.firstOrNull { it.url == url }
-        return container.subscriptions.fetch(url, existing?.userAgent, hwidFor(existing))
-            .fold(
-                onSuccess = { fetched ->
-                    val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
-                    applyBody(
-                        parsed,
-                        source = url,
-                        usage = fetched.usage,
-                        fetched = fetched,
-                        name = name,
-                    )
-                },
-                onFailure = {
-                    val message = it.message ?: tr("Не удалось скачать подписку", "Could not download the subscription")
-                    showBulletin(message, BulletinKind.ERROR)
-                    message
-                },
+        val changed = tr("Источник изменился. Повторите загрузку.", "Source changed. Retry the download.")
+        if (refreshing && existing == null) return changed
+        if (url in sourceRequests) return tr("Загрузка уже идёт", "Download in progress")
+        if (automatic && (needsRedirectReview(url) || existing?.autoUpdate != true || settings.autoRefreshHours <= 0)) {
+            return changed
+        }
+
+        val hwid = hwidFor(existing)
+        val agent = settings.userAgent
+        val preset = settings.spoofPreset
+        val request = SubscriptionRedirect(url, existing?.approvedOrigins.orEmpty(), automatic)
+        sourceRequests[url] = request
+        fun current(): Boolean {
+            val live = subscriptions.firstOrNull { it.url == url }
+            return sourceRequests[url] === request && (live == null) == (existing == null) &&
+                hwidFor(live) == hwid && live?.userAgent == existing?.userAgent &&
+                settings.spoofPreset == preset && settings.userAgent == agent &&
+                live?.approvedOrigins == existing?.approvedOrigins &&
+                (!automatic || (live?.autoUpdate == true && settings.autoRefreshHours > 0))
+        }
+        try {
+            val result = container.subscriptions.fetch(url, existing?.userAgent, hwid) { from, to ->
+                withContext(Dispatchers.Main.immediate) {
+                    request.allow(from, to, ::current) { origin, destination ->
+                        redirects.ask(origin, destination, url)
+                    }
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (!current()) return changed
+            val fetched = result.getOrThrow()
+            val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
+            currentCoroutineContext().ensureActive()
+            if (!current()) return changed
+            if (parsed !is SubscriptionPayload.Body.Ok || parsed.nodes.isEmpty()) {
+                val message = tr("В ответе нет подходящих серверов.", "No usable servers in the response.")
+                showBulletin(message, BulletinKind.ERROR, subscriptionRefresh = refreshing)
+                return message
+            }
+            redirectReview.remove(url)
+            // New grants are persisted in the same store write as the nodes'
+            // source metadata, only after a response was successfully parsed.
+            return applyBody(
+                parsed, source = url, replaceSource = refreshing || existing != null,
+                usage = fetched.usage, fetched = fetched, name = name,
+                approvals = request.decisions(),
             )
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (!current()) return changed
+            if (request.needsReview && existing != null) redirectReview[url] = true
+            // Network and parser exception strings can contain a complete link.
+            val message = when ((error as? RedirectFailure)?.reason) {
+                RedirectFailure.Reason.DENIED -> tr(
+                    "Переход не разрешён. Обновите подписку вручную, чтобы проверить адрес.",
+                    "Redirect paused. Refresh the subscription manually to review the address.",
+                )
+                RedirectFailure.Reason.TOO_MANY -> tr(
+                    "Загрузка остановлена после пяти перенаправлений.",
+                    "Download stopped after five redirects.",
+                )
+                RedirectFailure.Reason.UNSAFE -> tr(
+                    "Небезопасный адрес подписки или перенаправление.",
+                    "Unsafe subscription address or redirect.",
+                )
+                null -> if (error is SubscriptionTooLarge) {
+                    tr("Подписка больше 16 МиБ.", "Subscription exceeds 16 MiB.")
+                } else {
+                    tr("Не удалось загрузить подписку. Проверьте ссылку и сеть.",
+                       "Could not load subscription. Check the link and connection.")
+                }
+            }
+            showBulletin(message, BulletinKind.ERROR, subscriptionRefresh = refreshing)
+            return message
+        } finally {
+            if (sourceRequests[url] === request) sourceRequests.remove(url)
+        }
     }
 
     fun updateSubscription(url: String, transform: (Subscription) -> Subscription) {
@@ -729,32 +841,13 @@ class VeilState(
 
     fun share(text: String) = container.transfer.shareText(text)
 
-    fun refreshSubscription(subscription: Subscription) {
+    fun refreshSubscription(subscription: Subscription, automatic: Boolean = false) {
         val url = subscription.url
-        if (url in subscriptionRefreshJobs || subscriptions.none { it.url == url }) return
+        if (url in subscriptionRefreshJobs || url in sourceRequests || subscriptions.none { it.url == url }) return
         val job = scope.launch(start = CoroutineStart.LAZY) {
             bulletin = null
             try {
-                val result = container.subscriptions.fetch(url, subscription.userAgent, hwidFor(subscription))
-                ensureActive()
-                result
-                    .onSuccess { fetched ->
-                        val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
-                        applyBody(
-                            parsed,
-                            source = url,
-                            replaceSource = true,
-                            usage = fetched.usage,
-                            fetched = fetched,
-                        )
-                    }
-                    .onFailure {
-                        showBulletin(
-                            it.message ?: tr("Подписка недоступна", "Subscription unavailable"),
-                            BulletinKind.ERROR,
-                            subscriptionRefresh = true,
-                        )
-                    }
+                fetchAndAdd(url, refreshing = true, automatic = automatic)
             } finally {
                 if (subscriptionRefreshJobs[url] === coroutineContext[Job]) {
                     subscriptionRefreshJobs.remove(url)
@@ -779,7 +872,7 @@ class VeilState(
         val disconnect = url in status.profileSubscriptionUrls ||
             (selectedProfileUsesSubscription && (pendingConnection || status.isBusy))
 
-        subscriptionRefreshJobs.remove(url)?.cancel()
+        invalidateSource(url)
         saveSettings(settings.copy(groups = settings.groups.filterNot { it.source == url }))
         servers = servers.filterNot { it.source == url }
         subscriptions = subscriptions.filterNot { it.url == url }
@@ -802,6 +895,7 @@ class VeilState(
         usage: SubscriptionUsage? = null,
         fetched: SubscriptionFetch? = null,
         name: String = "",
+        approvals: List<String> = emptyList(),
     ): String? {
         if (body is SubscriptionPayload.Body.Failure) {
             showBulletin(body.message, BulletinKind.ERROR, subscriptionRefresh = replaceSource)
@@ -829,8 +923,9 @@ class VeilState(
             val entry = base0.copy(
                 url = source,
                 title = clean(fetched?.title)
-                    ?: clean(existing?.title)
-                    ?: source.substringAfter("://").substringBefore('/'),
+                    ?: clean(existing?.title)?.takeUnless { it == source.substringAfter("://").substringBefore('/') }
+                    ?: subscriptionHost(source),
+                approvedOrigins = approvals,
                 lastFetched = currentTimeMillis(),
                 nodeCount = next.count { it.source == source },
                 usedBytes = (usage?.used ?: existing?.usedBytes ?: 0L).takeIf { it > 0 } ?: 0L,
@@ -858,7 +953,7 @@ class VeilState(
         showBulletin(when {
             added > 0 -> buildString {
                 append(body.format.label).append(": +").append(added)
-                if (body.skipped.isNotEmpty()) append(" · ").append(body.skipped.first())
+                if (body.skipped.isNotEmpty()) append(" · ").append(dev.local.veil.core.sourceLabel(body.skipped.first(), tr("Запись пропущена", "Entry skipped")))
             }
             source != null -> {
                 val count = next.count { it.source == source }

@@ -142,7 +142,12 @@ data class SubscriptionFetch(
 
 interface SubscriptionFetcher {
 
-    suspend fun fetch(url: String, userAgent: String? = null, hwid: String? = deviceId): Result<SubscriptionFetch>
+    suspend fun fetch(
+        url: String,
+        userAgent: String? = null,
+        hwid: String? = deviceId,
+        allowRedirect: suspend (origin: String, destination: String) -> Boolean = { _, _ -> false },
+    ): Result<SubscriptionFetch>
 
     val deviceId: String
 

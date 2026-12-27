@@ -66,7 +66,7 @@ internal fun TransferPicker(state: VeilState) {
                 }
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     subscriptions.forEach { sub ->
-                        val title = sub.title.ifBlank { sub.url.substringAfter("://").substringBefore('/') }
+                        val title = sub.displayName
                         PickRow(
                             title = title,
                             subtitle = tr("Подписка · серверов: ${sub.nodeCount}", "Subscription · ${sub.nodeCount} servers"),

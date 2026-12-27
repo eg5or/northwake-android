@@ -859,7 +859,7 @@ private fun ServerDetails(server: ProxyConfig, reveal: Boolean, detectedCountry:
         server.password?.let { add(Triple(tr("Пароль", "Password"), it, true)) }
         server.privateKey?.let { add(Triple(tr("Приватный ключ", "Private key"), it, true)) }
         server.presharedKey?.let { add(Triple("Preshared key", it, true)) }
-        server.source?.let { add(Triple(tr("Подписка", "Subscription"), it.substringAfter("://").substringBefore('/'), false)) }
+        server.source?.let { add(Triple(tr("Подписка", "Subscription"), dev.local.veil.platform.subscriptionHost(it), false)) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         rows.forEachIndexed { index, (label, value, secret) ->
@@ -966,7 +966,22 @@ fun SubscriptionActionsSheet(
                 }
 
                 if (source != null) {
-                    add(SheetAction(AppIcons.Refresh, tr("Обновить подписку", "Refresh subscription")) {
+                    val subscription = state.subscriptions.firstOrNull { it.url == source }
+                    if (subscription != null && subscription.approvedOrigins.any(::isApprovedOrigin)) {
+                        add(
+                            SheetAction(
+                                icon = AppIcons.Danger,
+                                title = tr("Отозвать разрешения на переход", "Revoke redirect permissions"),
+                                subtitle = subscription.approvedOrigins.filter(::isApprovedOrigin).joinToString("\n"),
+                                confirmText = tr("Запрашивать разрешение на новые адреса при обновлении?",
+                                                 "Ask again before following redirects to other addresses?"),
+                            ) { sheet.close { state.revokeRedirects(source) } },
+                        )
+                    }
+                    val review = state.needsRedirectReview(source)
+                    val action = if (review) tr("Проверить адрес подписки", "Review subscription redirect")
+                                 else tr("Обновить подписку", "Refresh subscription")
+                    add(SheetAction(if (review) AppIcons.Danger else AppIcons.Refresh, action) {
                         sheet.close {
                             state.subscriptions.firstOrNull { it.url == source }?.let(state::refreshSubscription)
                         }

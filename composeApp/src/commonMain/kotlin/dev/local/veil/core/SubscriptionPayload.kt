@@ -1,5 +1,6 @@
 package dev.local.veil.core
 
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -31,6 +32,10 @@ object SubscriptionPayload {
         fallback: suspend () -> Result<T>,
     ): Result<T> {
         val happ = preferred()
+        when (val error = happ.exceptionOrNull()) {
+            is kotlinx.coroutines.CancellationException -> throw error
+            is RedirectFailure, is SubscriptionTooLarge -> return happ
+        }
         val value = happ.getOrNull()
         if (value != null) {
             val parsed = classify(bodyOf(value))
@@ -38,6 +43,7 @@ object SubscriptionPayload {
                 return happ
             }
         }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         return fallback()
     }
 

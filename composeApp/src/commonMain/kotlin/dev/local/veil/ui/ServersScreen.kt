@@ -207,7 +207,7 @@ fun ServersScreen(
                             title = when {
                                 source == null -> tr("Вручную", "Manual")
                                 subscription != null -> subscription.displayName
-                                else -> source.substringAfter("://").substringBefore('/')
+                                else -> dev.local.veil.platform.subscriptionHost(source)
                             },
                             source = source,
                             servers = list,
@@ -578,6 +578,12 @@ fun ServersScreen(
                     }
                 }
 
+                val pending = group.subscription
+                if (pending != null && state.needsRedirectReview(pending.url)) {
+                    item(key = "review-redirect-$groupIndex") {
+                        RedirectReviewWarning(enabled = !state.busy) { state.refreshSubscription(pending) }
+                    }
+                }
                 if (expanded) {
                     val isManualSelection = selectingManual && group.isManual
                     itemsIndexed(group.servers, key = { _, it -> it.id }) { i, server ->

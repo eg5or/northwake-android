@@ -3,9 +3,6 @@ package dev.local.veil.platform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.UUID
 
 class DesktopSubscriptionFetcher : SubscriptionFetcher {
     private val idFile = File(System.getProperty("user.home"), ".northwake/hwid.txt")
@@ -46,26 +43,16 @@ class DesktopSubscriptionFetcher : SubscriptionFetcher {
             }
         }
 
-    override suspend fun fetch(url: String, userAgent: String?, hwid: String?): Result<SubscriptionFetch> = withContext(Dispatchers.IO) {
+    override suspend fun fetch(
+        url: String,
+        userAgent: String?,
+        hwid: String?,
+        allowRedirect: suspend (String, String) -> Boolean,
+    ): Result<SubscriptionFetch> = withContext(Dispatchers.IO) {
         val agent = userAgent?.trim()?.takeIf { it.isNotEmpty() } ?: this@DesktopSubscriptionFetcher.userAgent
-        runCatching {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 60_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", agent)
-                if (hwid != null) setRequestProperty("X-Hwid", hwid)
-                setRequestProperty("X-Device-OS", "Linux")
-                setRequestProperty("X-Device-Model", System.getProperty("os.arch") ?: "desktop")
-                setRequestProperty("X-Ver-OS", System.getProperty("os.version") ?: "")
-            }
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("Подписка ответила HTTP $code")
-                SubscriptionFetch(connection.inputStream.bufferedReader().use { it.readText() })
-            } finally {
-                connection.disconnect()
-            }
-        }
+        SubscriptionHttp.fetch(
+            url, agent, hwid, "Linux", System.getProperty("os.arch") ?: "desktop",
+            System.getProperty("os.version") ?: "", allowRedirect,
+        )
     }
 }

@@ -6,7 +6,7 @@ object AddInput {
         data object Empty : Kind
 
         data class Subscription(val url: String) : Kind {
-            val host: String get() = url.substringAfter("://").substringBefore('/').substringBefore('?')
+            val host: String get() = dev.local.veil.platform.subscriptionHost(url)
         }
 
         data class Servers(val body: SubscriptionPayload.Body.Ok) : Kind

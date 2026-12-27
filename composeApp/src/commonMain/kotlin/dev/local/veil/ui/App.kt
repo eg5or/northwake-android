@@ -235,7 +235,7 @@ fun App(container: AppContainer) {
                     val refreshNow = currentTimeMillis()
                     state.subscriptions
                         .filter { it.autoUpdate && refreshNow - it.lastFetched >= hours * 3_600_000L }
-                        .forEach { state.refreshSubscription(it) }
+                        .forEach { state.refreshSubscription(it, automatic = true) }
                 }
             }
         }
@@ -739,6 +739,7 @@ fun App(container: AppContainer) {
             }
         }
         CoreToolsDialogs(state)
+        RedirectPrompt(state.redirects)
         }
     }
     }

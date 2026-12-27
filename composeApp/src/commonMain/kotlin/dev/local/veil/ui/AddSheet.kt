@@ -313,6 +313,9 @@ private fun Detection(kind: AddInput.Kind, pairing: Boolean) {
     data class Line(val icon: ImageVector?, val text: String, val color: Color)
     val line = when {
         pairing -> Line(AppIcons.Qr, tr("QR приставки: отправим ей ваши подписки", "TV box QR: your subscriptions will be sent to it"), scheme.primary)
+        kind is AddInput.Kind.Subscription && kind.url.startsWith("http://", true) ->
+            Line(AppIcons.Danger, tr("HTTP может раскрыть ключ подписки. Запросите ссылку HTTPS.",
+                                     "HTTP may expose your subscription key. Ask for an HTTPS link."), scheme.error)
         kind is AddInput.Kind.Subscription -> Line(AppIcons.Cloud, tr("Подписка · ${kind.host}", "Subscription · ${kind.host}"), scheme.primary)
         kind is AddInput.Kind.Servers -> {
             val nodes = kind.body.nodes

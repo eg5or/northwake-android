@@ -125,12 +125,15 @@ private fun SourcesList(
                     subscription = sub,
                     first = index == 0,
                     last = index == entries.lastIndex,
-                    title = sub?.displayName ?: tr("Вручную", "Manual"),
+                    title = sub?.sourceTitle() ?: tr("Вручную", "Manual"),
                     subtitle = tr("Серверов: $count", if (count == 1) "1 server" else "$count servers"),
                     icon = if (sub == null) AppIcons.Box else AppIcons.Layers,
                     pinned = sub?.pinned == true,
                     onClick = { onOpen(entry.key) },
                 )
+                if (sub != null && state.needsRedirectReview(sub.url)) {
+                    RedirectReviewWarning(enabled = !state.busy) { state.refreshSubscription(sub) }
+                }
             }
         }
     }

@@ -10,7 +10,7 @@
   <a href="https://github.com/eg5or/northwake-android/actions/workflows/ci.yml">Builds</a>
 </p>
 
-**0.1.1 preview** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
+**0.1.2 preview** for phones, tablets and Android TV. Northwake is an independent fork of [Veil for Android](https://github.com/The-Veil-Foundation/veil-android/tree/ce04cee) 0.5.2. Bring your own provider subscription or server profile. The app does not include VPN service or accounts.
 
 ## What changes in Northwake
 
@@ -29,6 +29,20 @@
 3. On Android TV, choose **Receive from phone** and open the pairing page from a phone on the same trusted local network. The local transfer uses HTTP. Avoid shared or untrusted networks.
 
 The inherited Kotlin/Compose client supports profiles including VLESS WebSocket and XHTTP, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, WireGuard, SOCKS and HTTP. Protocol support depends on the selected server and core version.
+
+## When an update asks for another address
+
+Starting in [0.1.2](https://github.com/eg5or/northwake-android/releases/tag/v0.1.2), Northwake pauses before sending a subscription link to a different HTTPS host or port. The new destination can receive the private key in that link during this and future updates. Verify the destination with your provider. Start with an HTTPS link because an initial HTTP request could already expose the key.
+
+1. For a new import, check both addresses before choosing **Allow for this subscription**. On a TV the dialog starts on **Cancel**. Each source sent to the TV needs its own decision.
+2. An automatic refresh waits for manual review without opening a dialog. The existing list stays available. Tap the redirect warning or open the subscription menu and choose **Review subscription redirect**.
+3. To forget destinations, choose **Revoke redirect permissions** in the subscription menu. The next update will ask again. Removing a source also removes its saved permissions.
+
+Permissions are stored locally with the matching subscription. They are saved only after a response yields a server list. Other paths on the same origin do not require individual approval. The client drops custom identity headers and switches to a generic user agent after an origin change. Some providers may require a direct link. Redirects to a different HTTP origin and links with embedded usernames or passwords are refused. Each attempt allows up to five redirects and reads up to 16 MiB. A declined redirect never triggers a retry with a different user agent. Community lists have no permission dialog and will stop on a change of origin.
+
+Log display and copying filter common credentials, identifiers, addresses and cookies. Unusual secrets can still get through. Review the text before sharing. Intentionally copied subscription links and QR codes still contain private credentials.
+
+The [flow tests](composeApp/src/desktopTest/kotlin/dev/local/veil/ui/SubscriptionFlowTest.kt) use an in-memory provider and store. A separate [loopback test](composeApp/src/desktopTest/kotlin/dev/local/veil/platform/SubscriptionLoopbackTest.kt) checks real HTTP redirects on the local machine. Neither test starts a VPN.
 
 ## Build and test
 

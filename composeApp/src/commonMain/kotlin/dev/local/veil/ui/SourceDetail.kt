@@ -34,7 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.Subscription
+import dev.local.veil.core.sourceLabel
 import dev.local.veil.platform.VpnStatus
+import dev.local.veil.platform.subscriptionOrigin
 
 @Composable
 internal fun SourceDetail(
@@ -49,7 +51,7 @@ internal fun SourceDetail(
     var sheetServer by remember { mutableStateOf<ProxyConfig?>(null) }
     val source = subscription?.url
     val nodes = state.servers.filter { it.source == source }
-    val title = subscription?.displayName ?: tr("Вручную", "Manual")
+    val title = subscription?.sourceTitle() ?: tr("Вручную", "Manual")
 
     Column(modifier.fillMaxSize()) {
         Row(
@@ -74,6 +76,11 @@ internal fun SourceDetail(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            if (subscription != null && state.needsRedirectReview(subscription.url)) {
+                item(key = "review-redirect") {
+                    RedirectReviewWarning(enabled = !state.busy) { state.refreshSubscription(subscription) }
+                }
+            }
             if (subscription != null) item(key = "actions") {
                 SegmentedGroup(
                     rows = buildList<@Composable () -> Unit> {
@@ -133,12 +140,34 @@ internal fun SourceDetail(
                 }
             }
 
+            if (subscription != null && subscription.approvedOrigins.isNotEmpty()) {
+                item(key = "redirects-title") {
+                    SectionLabel(tr("Разрешённые переходы", "Allowed redirects"))
+                }
+                item(key = "redirects") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            subscription.approvedOrigins.filter(::isApprovedOrigin).distinct().forEach { OriginText(it) }
+                            TextButton(onClick = { state.revokeRedirects(subscription.url) }) {
+                                Text(tr("Отозвать разрешения", "Revoke permissions"))
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "info-title") { SectionLabel(tr("Сведения", "Details")) }
             item(key = "info") {
                 SegmentedGroup(
                     rows = buildList<@Composable () -> Unit> {
                         if (subscription != null) {
-                            add { SegmentInfo(tr("Адрес", "Address"), maskUrl(subscription.url)) }
+                            subscriptionOrigin(subscription.url)?.let { origin ->
+                                add { SegmentInfo(tr("Адрес", "Address"), origin) }
+                            }
                         }
                         add { SegmentInfo(tr("Серверы", "Servers"), nodes.size.toString()) }
                         if (subscription != null) {
@@ -200,7 +229,7 @@ internal fun SourceDetail(
                             {
                                 SourceNodeRow(
                                     node = node,
-                                    name = state.displayName(node),
+                                    name = sourceLabel(state.displayName(node), tr("Сервер", "Server")),
                                     hidden = state.annotationFor(node.id).hidden,
                                     onClick = { sheetServer = node },
                                 )
@@ -282,7 +311,7 @@ private fun SkippedCard(skipped: List<String>) {
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
-            skipped.groupingBy { it }.eachCount().entries.forEach { (label, count) ->
+            skipped.groupingBy { sourceLabel(it, tr("Запись", "Entry")) }.eachCount().entries.forEach { (label, count) ->
                 Text(
                     "· $label × $count",
                     style = MaterialTheme.typography.bodySmall,
@@ -347,9 +376,4 @@ private fun SectionLabel(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 6.dp),
     )
-}
-
-private fun maskUrl(url: String): String {
-    val tail = url.takeLast(4)
-    return "${url.substringAfter("://").substringBefore('/')}/…$tail"
 }

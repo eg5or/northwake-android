@@ -418,10 +418,17 @@ data class Subscription(
     val lastFormat: String = "",
 
     val skipped: List<String> = emptyList(),
+
+    // Local to the exact subscription. Never included in the TV URL transfer.
+    val approvedOrigins: List<String> = emptyList(),
 ) {
     val host: String
-        get() = url.substringAfter("://").substringBefore('/').ifBlank { url.take(24) }
+        get() = dev.local.veil.platform.subscriptionHost(url)
 
     val displayName: String
-        get() = name.ifBlank { title }.ifBlank { host }
+        get() {
+            // Older clients saved the whole query when the URL had no slash.
+            val safeTitle = title.takeUnless { it == url.substringAfter("://").substringBefore('/') }
+            return sourceLabel(name.ifBlank { safeTitle.orEmpty() }, host)
+        }
 }

@@ -1,5 +1,13 @@
 # Northwake for Android and TV
 
+## 0.1.2 preview · 2026-12-27
+
+- Review new HTTPS destinations for subscription updates. Keep grants per source, pause automatic requests for manual review and support revocation on phones and TVs.
+- Use one redirect policy for Android and desktop. Stop on downgrades, invalid targets, excessive redirects or oversized responses. Do not retry a refusal with another user agent.
+- Preserve the existing list on failed downloads and discard late updates after removal, revocation or a change to the device policy.
+- Improve redaction of copied and displayed logs. Avoid printing URL tokens as source labels.
+- Exercise the transport, prompt queue and subscription workflow using local fixtures.
+
 ## 0.1.1 preview · 2026-12-27
 
 - Require an explicit selection when a saved exit disappears from a subscription or a manual selector. Keep automatic groups separate.

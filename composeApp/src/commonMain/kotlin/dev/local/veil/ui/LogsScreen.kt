@@ -69,7 +69,7 @@ fun LogsScreen(
     onBulletin: (String) -> Unit = {},
 ) {
     var source by remember { mutableStateOf(LogSource.ALL) }
-    var raw by remember { mutableStateOf<String?>(null) }
+    var redacted by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var minimum by remember { mutableStateOf<LogSeverity?>(null) }
     var copied by remember { mutableStateOf(false) }
@@ -99,13 +99,13 @@ fun LogsScreen(
         }
 
     LaunchedEffect(source) {
-        raw = null
+        redacted = null
         var previous: String? = null
         while (true) {
             val next = read(source)
             if (next != previous) {
-                raw = withContext(Dispatchers.Default) {
-                    SecretRedactor.redact(LogFilter.withoutAnsi(next))
+                redacted = withContext(Dispatchers.Default) {
+                    SecretRedactor.redact(next)
                 }
                 previous = next
             }
@@ -120,7 +120,7 @@ fun LogsScreen(
         }
     }
 
-    val all = remember(raw) { LogFilter.parse(raw.orEmpty()) }
+    val all = remember(redacted) { LogFilter.parse(redacted.orEmpty()) }
     val shown = remember(all, query, minimum) { LogFilter.apply(all, query, minimum) }
     val filtering = query.isNotBlank() || minimum != null
 
@@ -188,13 +188,13 @@ fun LogsScreen(
                         onClick = {
                             clipboard.setText(AnnotatedString(shown.joinToString("\n") { it.text }))
                             copied = true
-                            onBulletin(tr("Лог скопирован", "Log copied"))
+                            onBulletin(tr("Журнал скопирован. Проверьте текст перед отправкой.", "Log copied. Review before sharing."))
                         },
                         modifier = Modifier.size(36.dp),
                     ) {
                         AppIcon(
                             if (copied) AppIcons.Check else AppIcons.Copy,
-                            contentDescription = tr("Копировать", "Copy"),
+                            contentDescription = tr("Копировать очищенный журнал", "Copy redacted log"),
                             tint = if (copied) scheme.primary else scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
@@ -216,9 +216,9 @@ fun LogsScreen(
                             scope.launch {
                                 val text = read(requested)
                                 val cleaned = withContext(Dispatchers.Default) {
-                                    SecretRedactor.redact(LogFilter.withoutAnsi(text))
+                                    SecretRedactor.redact(text)
                                 }
-                                if (source == requested) raw = cleaned
+                                if (source == requested) redacted = cleaned
                             }
                             onBulletin(tr("Лог очищен", "Log cleared"))
                         },
@@ -289,7 +289,7 @@ fun LogsScreen(
                 // Monospaced scrollable log output with tail follow FAB.
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
-                        raw == null -> Placeholder(tr("Читаю лог…", "Reading the log…"))
+                        redacted == null -> Placeholder(tr("Читаю лог…", "Reading the log…"))
                         all.isEmpty() -> Placeholder(
                             when (source) {
                                 LogSource.ALL -> tr("Логов пока нет. Они появятся при подключении и работе приложения.", "No logs yet. They appear once the tunnel connects or the app logs events.")

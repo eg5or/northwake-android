@@ -78,6 +78,7 @@ kotlin {
             }
         }
         val androidMain by getting {
+            kotlin.srcDir("src/jvmShared/kotlin")
             dependencies {
                 implementation("dev.rikka.shizuku:api:13.1.5")
                 implementation("dev.rikka.shizuku:provider:13.1.5")
@@ -88,6 +89,7 @@ kotlin {
             }
         }
         val desktopMain by getting {
+            kotlin.srcDir("src/jvmShared/kotlin")
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
